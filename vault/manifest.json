@@ -1,0 +1,21 @@
+{
+ "format": "mowen-xiaoguan-vault",
+ "version": 1,
+ "kdf": {
+  "name": "PBKDF2",
+  "hash": "SHA-256",
+  "iterations": 600000,
+  "salt": "CK9iRhbRx1cQUc9o3WNhUw=="
+ },
+ "wrap": {
+  "alg": "AES-256-GCM",
+  "nonce": "FwmRl8YPusN5i5GR",
+  "data": "TgM51blRK9r/CT5r+hdvPvAShRNMFk/N13G96KfqfeufXTUuA33mcFhvoO6+sTuo"
+ },
+ "cipher": {
+  "alg": "AES-256-GCM",
+  "compression": "gzip"
+ },
+ "books": 65,
+ "indexEntries": 67260
+}
