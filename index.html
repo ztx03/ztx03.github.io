@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" id="meta-theme-color" content="#F7F5EC">
+<title>莫问小馆</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="莫问小馆">
+<link rel="apple-touch-icon" href="seal.svg">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="topbar">
+  <img class="seal" src="seal.svg" width="46" height="46" alt="" aria-hidden="true">
+  <div class="brand">
+    <h1>莫问小馆</h1>
+    <p id="brand-sub">阅千年典籍 · 寻东方智慧</p>
+  </div>
+  <button id="btn-theme" class="icon-btn" aria-label="切换深色主题" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M20 13.5A8.5 8.5 0 1 1 10.5 4a7 7 0 0 0 9.5 9.5z"/></svg></button>
+</header>
+
+<main id="main">
+  <!-- 书库 -->
+  <section id="view-library" class="view" aria-label="首页与典籍中心">
+    <div class="hero">
+      <img class="hero-seal" src="seal.svg" width="52" height="52" alt="" aria-hidden="true">
+      <h2>莫问小馆</h2>
+      <p class="hero-sub">阅千年典籍 · 寻东方智慧</p>
+      <p class="hero-stats" id="hero-stats"></p>
+    </div>
+    <nav class="quick-grid" aria-label="高频入口">
+      <button class="quick" data-goto="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.8-3.8"/></svg>全文检索</button>
+      <button class="quick" data-goto="wenming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg>AI 研究</button>
+      <button class="quick" data-goto="analysis"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 4v17M16 4v17"/></svg>四柱排盘</button>
+      <button class="quick" data-goto="mine"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>收藏笔记</button>
+    </nav>
+    <div id="mw4-home-extra"></div>
+    <div id="workbench-home"></div>
+    <div id="continue-card"></div>
+    <div id="daily-card"></div>
+    <div class="sec-head"><h2>精选典籍</h2><p class="hint">左右滑动</p></div>
+    <div id="featured-row" class="featured-row"></div>
+    <div class="sec-head"><h2>全部典籍</h2><p class="hint" id="book-count"></p></div>
+    <div id="cat-chips" role="tablist" aria-label="典籍分类"></div>
+    <div id="book-list"></div>
+  </section>
+
+  <!-- 问命 -->
+  <section id="view-wenming" class="view" aria-label="AI 研究">
+    <div class="card">
+      <h2>AI 典籍研究</h2>
+      <p class="hint">先查典籍原文证据，再让 AI 带出处作答；查不到会明说推断，不编引文。密钥你自填、加密存本机。</p>
+      <div class="form-grid">
+        <label>证据来源
+          <select id="ask-mode">
+            <option value="local">本库六十五篇</option>
+            <option value="dual">双库（本库＋灵枢）</option>
+            <option value="lingshu">灵枢原典</option>
+          </select>
+        </label>
+        <label>带命盘上下文
+          <select id="ask-chart"><option value="">不带命盘</option></select>
+        </label>
+        <label>研究模式
+          <select id="research-mode">
+            <option value="local">只基于本地典籍</option>
+            <option value="localExternal">本地＋灵枢双库</option>
+            <option value="noChart">不带命盘上下文</option>
+          </select>
+        </label>
+      </div>
+      <div id="chat-context" class="hint" aria-live="polite"></div>
+      <div id="send-scope" class="scope-box" aria-live="polite"></div>
+      <div id="mw4-ai-extra"></div>
+      <div id="chat-list" aria-label="对话记录"></div>
+      <label class="sr" for="chat-input">向 AI 提问</label>
+      <textarea id="chat-input" rows="3" placeholder="例如：子午冲在冬月怎么看…"></textarea>
+      <div class="row">
+        <button id="btn-chat-send" class="primary">提问</button>
+        <button id="btn-chat-stop" class="ghost" disabled>停止生成</button>
+        <button id="btn-chat-new" class="ghost">新对话</button>
+      </div>
+      <div id="chat-status" aria-live="polite"></div>
+      <h3 class="sub-h">历史对话</h3>
+      <div id="chat-history"></div>
+    </div>
+    <div class="card">
+      <h2>双库典籍检索</h2>
+      <p class="hint">输入问题或关键词，在六十五篇典籍中查原文证据并标明出处；联网问命默认再叠加问灵枢双库对照，不编造。</p>
+      <label class="sr" for="ask-input">你的问题</label>
+      <textarea id="ask-input" rows="3" placeholder="例如：子午冲在冬月怎么断…"></textarea>
+      <button id="btn-ask" class="primary">查典</button>
+      <div id="ask-status" aria-live="polite"></div>
+    </div>
+    <div id="ask-results"></div>
+  </section>
+
+  <!-- 命局分析 -->
+  <section id="view-analysis" class="view" aria-label="专业排盘">
+    <div class="card">
+      <h2>出生排盘</h2>
+      <p class="hint">公历农历都行，含闰月；立春定年、节气定月。出生信息只存本机。</p>
+      <label class="setting">姓名 / 备注（可空）<input id="birth-name" placeholder="如：小明…" autocomplete="off"></label>
+      <div class="form-grid">
+        <label>历法
+          <select id="birth-cal">
+            <option value="solar">公历</option>
+            <option value="lunar">农历</option>
+          </select>
+        </label>
+        <label>性别
+          <select id="birth-gender">
+            <option value="male">男</option>
+            <option value="female">女</option>
+          </select>
+        </label>
+        <label>年<input id="birth-year" type="number" inputmode="numeric" placeholder="1990"></label>
+        <label>月<input id="birth-month" type="number" inputmode="numeric" placeholder="1"></label>
+        <label>日<input id="birth-day" type="number" inputmode="numeric" placeholder="1"></label>
+        <label>时（0–23）<input id="birth-hour" type="number" inputmode="numeric" placeholder="8"></label>
+        <label>分<input id="birth-minute" type="number" inputmode="numeric" placeholder="0"></label>
+        <label id="birth-leap-wrap" hidden>闰月
+          <select id="birth-leap">
+            <option value="">不是闰月</option>
+            <option value="leap">是闰月</option>
+          </select>
+        </label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="birth-truesolar"> 用真太阳时校正（按出生地经度）</label>
+      <label class="setting" id="birth-lon-wrap" hidden>出生地经度（东经填正数，东部沿海约 120.4）
+        <input id="birth-lon" type="number" step="0.01" inputmode="decimal" placeholder="120.4">
+      </label>
+      <label class="setting">子时换日口径
+        <select id="birth-zi">
+          <option value="ziChu">子初换日：23 点起算次日（典籍主口径）</option>
+          <option value="ziZheng">子正换日：0 点起算次日</option>
+        </select>
+      </label>
+      <div class="row">
+        <button id="btn-birth-chart" class="primary">出生排盘</button>
+      </div>
+      <div id="birth-error" class="error" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>手动四柱 / 粘贴识别</h2>
+      <p class="hint">已有四柱时直接填，或粘贴排盘文本自动识别。</p>
+      <div class="pillar-inputs">
+        <label>年柱<input id="p-year" maxlength="2" placeholder="甲子" autocomplete="off"></label>
+        <label>月柱<input id="p-month" maxlength="2" placeholder="丙寅" autocomplete="off"></label>
+        <label>日柱<input id="p-day" maxlength="2" placeholder="戊辰" autocomplete="off"></label>
+        <label>时柱<input id="p-hour" maxlength="2" placeholder="庚申" autocomplete="off"></label>
+      </div>
+      <label class="sr" for="paste-input">粘贴排盘文本识别</label>
+      <textarea id="paste-input" rows="2" placeholder="或粘贴排盘文本，自动识别四柱…"></textarea>
+      <div class="row">
+        <button id="btn-parse-paste" class="ghost">识别粘贴</button>
+        <button id="btn-analyze" class="primary">查看命盘</button>
+      </div>
+      <div id="analysis-error" class="error" aria-live="polite"></div>
+    </div>
+    <div id="analysis-result"></div>
+    <div id="mw4-analysis-extra"></div>
+    <div class="card" id="profile-card">
+      <h2>命盘档案中心</h2>
+      <p class="hint">档案只存本机；同一人物可并列多套排盘方案并标记当前采用，不会静默覆盖。敏感档案锁定后列表只显示称呼。</p>
+      <div class="row">
+        <input id="profile-search" type="search" placeholder="搜索称呼/标签/四柱…" autocomplete="off" aria-label="搜索命盘档案">
+        <button id="btn-profile-new" class="ghost">新建档案</button>
+      </div>
+      <label class="check-row"><input type="checkbox" id="profile-show-archived"> 显示已归档</label>
+      <div id="profile-list"></div>
+      <div id="profile-editor"></div>
+    </div>
+    <div class="card">
+      <h2>已保存的命盘报告</h2>
+      <p class="hint">排盘后点「保存报告」存到本机，点报告可重看，删除需点两次确认。</p>
+      <div id="report-list"></div>
+    </div>
+  </section>
+
+  <!-- 检索 -->
+  <section id="view-search" class="view" aria-label="典籍检索">
+    <div class="card">
+      <label class="sr" for="search-input">全文检索</label>
+      <div class="search-wrap">
+        <input id="search-input" type="search" placeholder="检索六十五篇原文…" autocomplete="off" enterkeyhint="search">
+        <button id="btn-search-clear" class="search-clear" aria-label="清除检索词">×</button>
+      </div>
+      <div class="form-grid">
+        <label>分类筛选<select id="search-cat"><option value="">全部分类</option></select></label>
+        <label>典籍筛选<select id="search-book"><option value="">全部典籍</option></select></label>
+        <label>排序<select id="search-sort">
+          <option value="relevance">相关度</option><option value="book">按书目顺序</option>
+        </select></label>
+        <label>多关键词<select id="search-mode">
+          <option value="all">全部命中（AND）</option><option value="any">任一命中（OR）</option>
+        </select></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="search-synonyms"> 同义词扩展（扩展词会明示，可随时关）</label>
+      <div id="search-expanded" class="hint" aria-live="polite"></div>
+      <p class="hint">精确词组用引号，如「子午冲」；多词空格分隔。</p>
+      <div id="search-hist" class="hist-chips" aria-label="检索历史"></div>
+      <div id="search-status" class="hint" aria-live="polite">输入关键词，双库秒查，点结果跳到原文段落。</div>
+    </div>
+    <div id="mw4-search-extra"></div>
+    <div id="search-results"></div>
+  </section>
+
+  <!-- 我的 -->
+  <section id="view-mine" class="view" aria-label="我的">
+    <div id="mw4-mine-extra"></div>
+    <div class="card">
+      <h2>阅读设置</h2>
+      <label class="setting">主题
+        <select id="set-theme">
+          <option value="light">象牙浅色</option>
+          <option value="dark">深色护眼</option>
+        </select>
+      </label>
+      <label class="setting">阅读字号
+        <select id="set-font">
+          <option value="16">小</option>
+          <option value="18" selected>中</option>
+          <option value="20">大</option>
+          <option value="22">特大</option>
+        </select>
+      </label>
+      <label class="setting">纸色
+        <select id="set-paper">
+          <option value="xuan">象牙宣纸</option>
+          <option value="huyan">淡青玉</option>
+          <option value="yejian">夜间护眼</option>
+          <option value="subai">素白</option>
+        </select>
+      </label>
+    </div>
+    <div class="card" id="key-card">
+      <h2>联网密钥设置</h2>
+      <p class="hint">一步步来：①选服务商（自动填好地址和模型）②粘贴你的密钥 ③点「加密保存」④点「测试连接」。密钥加密存在这台手机里，不进安装包、不上传，保存后不再显示。</p>
+      <label class="setting">服务商
+        <select id="key-provider"></select>
+      </label>
+      <p class="hint" id="key-provider-hint"></p>
+      <label class="setting">服务地址<input id="key-url" placeholder="https://…/chat/completions" autocomplete="off" spellcheck="false"></label>
+      <label class="setting">模型名<input id="key-model" placeholder="模型名称…" autocomplete="off" spellcheck="false"></label>
+      <label class="setting">密钥<input id="key-secret" type="password" placeholder="粘贴你的密钥…" autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <button id="btn-key-save" class="primary">加密保存</button>
+        <button id="btn-key-test" class="ghost">测试连接</button>
+        <button id="btn-key-clear" class="ghost">清除密钥</button>
+      </div>
+      <div id="key-status" aria-live="polite"></div>
+      <h3 class="sub-h">问灵枢密钥（可选）</h3>
+      <p class="hint">想用双库/灵枢证据时再填：粘贴你自己的问灵枢密钥，加密存本机；不填就只用本库六十五篇，不影响问命。</p>
+      <label class="setting">灵枢密钥<input id="lingshu-secret" type="password" placeholder="粘贴问灵枢密钥…" autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <button id="btn-lingshu-save" class="ghost">保存灵枢密钥</button>
+        <button id="btn-lingshu-clear" class="ghost">清除灵枢密钥</button>
+      </div>
+      <div id="lingshu-status" aria-live="polite"></div>
+    </div>
+    <div class="card" id="research-library-card">
+      <h2>个人研究库</h2>
+      <p class="hint">摘录、批注、专题、标签与来源引用；笔记支持 Markdown 基础格式，自动保存。</p>
+      <div id="topic-list"></div>
+      <div class="row">
+        <input id="topic-new-name" placeholder="新专题名…" autocomplete="off" aria-label="新专题名">
+        <button id="btn-topic-new" class="ghost">新建专题</button>
+      </div>
+      <h3 class="sub-h">研究笔记</h3>
+      <div class="row">
+        <input id="note-search" type="search" placeholder="搜索笔记/标签…" autocomplete="off" aria-label="搜索研究笔记">
+        <button id="btn-note-new" class="ghost">新建笔记</button>
+        <button id="btn-notes-export" class="ghost">导出笔记</button>
+      </div>
+      <div id="rnote-list"></div>
+      <div id="rnote-editor"></div>
+    </div>
+    <div class="card" id="research-report-card">
+      <h2>研究报告</h2>
+      <p class="hint">可编辑章节、版本历史、引用脚注与导出前隐私脱敏。在命盘结果点「生成研究报告」新建。</p>
+      <div id="rreport-list"></div>
+      <div id="rreport-editor"></div>
+    </div>
+    <div class="card">
+      <h2>段落收藏</h2>
+      <div id="fav-list"></div>
+    </div>
+    <div class="card">
+      <h2>自由笔记</h2>
+      <div id="note-list"></div>
+    </div>
+    <div class="card">
+      <h2>备份与搬家</h2>
+      <p class="hint">完整备份含收藏、进度、报告、档案、研究报告、研究笔记、专题、研究项目、引用篮、术语收藏与设置（不含密钥；旧版备份可导入）；空间版备份可双向搬家。导入默认合并且不静默覆盖同 id 数据，导入前自动存回滚点。</p>
+      <label class="check-row"><input type="checkbox" id="backup-include-chats" checked> 备份包含 AI 对话</label>
+      <label class="setting">加密备份口令（至少 6 位，丢失无法恢复）
+        <input id="backup-password" type="password" placeholder="导出加密备份 / 解密导入时填写…" autocomplete="off"></label>
+      <label class="setting">导入合并策略
+        <select id="backup-merge">
+          <option value="merge">合并（同 id 保留本机，默认）</option>
+          <option value="overwrite">覆盖同 id（其余合并）</option>
+          <option value="replace">整字段替换（旧版行为）</option>
+        </select></label>
+      <div class="row">
+        <button id="btn-backup-export" class="ghost">导出完整备份</button>
+        <button id="btn-backup-encrypted" class="ghost">导出加密备份</button>
+        <button id="btn-backup-export-space" class="ghost">导出空间版备份</button>
+        <label class="ghost file-label">导入备份<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
+      </div>
+      <div class="row">
+        <button id="btn-rollback" class="ghost">恢复到上次导入前</button>
+      </div>
+      <h3 class="sub-h">分级清除（二次确认）</h3>
+      <p class="hint">清除全部只清本机用户数据，不删典籍资源、不清密钥槽；密钥在上方单独清除。</p>
+      <div class="row">
+        <button id="btn-clear-chats" class="ghost">清除 AI 对话</button>
+        <button id="btn-clear-all" class="ghost">清除全部本地数据</button>
+      </div>
+      <div id="backup-preview" aria-live="polite"></div>
+      <div id="backup-status" aria-live="polite"></div>
+    </div>
+    <div class="card">
+      <h2>关于</h2>
+      <p class="hint" id="about-text">莫问小馆 · 4.0 正式版</p>
+    </div>
+  </section>
+
+  <!-- 阅读器 -->
+  <section id="view-reader" class="view" aria-label="阅读">
+    <div id="reader-head">
+      <button id="btn-reader-back" class="ghost">← 典籍</button>
+      <div id="reader-title"></div>
+      <button id="btn-toc" class="ghost">目录</button>
+    </div>
+    <div id="reader-tools" aria-label="阅读显示">
+      <span class="tools-lab">纸色</span>
+      <button class="tool-btn" data-paper="xuan">象牙</button>
+      <button class="tool-btn" data-paper="huyan">青玉</button>
+      <button class="tool-btn" data-paper="yejian">夜间</button>
+      <span class="tools-lab">字号</span>
+      <button class="tool-btn" id="btn-font-dec" aria-label="减小阅读字号">A−</button>
+      <button class="tool-btn" id="btn-font-inc" aria-label="增大阅读字号">A＋</button>
+    </div>
+    <div id="toc" hidden></div>
+    <article id="reader-body"></article>
+    <div id="reader-foot" aria-live="polite"></div>
+  </section>
+</main>
+
+<nav id="tabbar" aria-label="主导航">
+  <button data-view="library" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>首页</button>
+  <button data-view="search" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zm0 0a2 2 0 0 0 2 2h13"/></svg>典籍</button>
+  <button data-view="analysis" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/></svg>排盘</button>
+  <button data-view="wenming" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2-3a8 8 0 1 1 15-5z"/><path d="M8.5 11h7M8.5 14.5h4"/></svg>研究</button>
+  <button data-view="mine" class="tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/></svg>我的</button>
+</nav>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="data/catalog.js"></script>
+<script src="paipan.js"></script>
+<script src="ai.js"></script>
+<script src="backup.js"></script>
+<script src="report-export.js"></script>
+<script src="research.js"></script>
+<script src="local4.js"></script>
+<script src="vault.js"></script>
+<script src="formal.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

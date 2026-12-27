@@ -1,0 +1,25 @@
+{
+ "name": "莫问小馆",
+ "short_name": "莫问小馆",
+ "lang": "zh-CN",
+ "start_url": "./index.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#F7F5EC",
+ "theme_color": "#14532D",
+ "description": "专业命理研究、传统典籍阅读、四柱排盘与 AI 辅助研究",
+ "icons": [
+  {
+   "src": "seal.svg",
+   "sizes": "192x192",
+   "type": "image/svg+xml",
+   "purpose": "any"
+  },
+  {
+   "src": "seal.svg",
+   "sizes": "512x512",
+   "type": "image/svg+xml",
+   "purpose": "any maskable"
+  }
+ ]
+}
