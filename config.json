@@ -1,5 +1,5 @@
 {
- "announcement": "莫问小馆 4.1.1 已发布：旧发行密码已全部停用，请使用激活码解锁（24小时免费试用/周卡/月卡/年卡/永久卡）。",
+ "announcement": "莫问小馆4.1.1已发布！",
  "latest": "4.1.1",
  "minVersion": "4.1.1",
  "downloadUrl": "https://ztx03.github.io/",
@@ -11,7 +11,7 @@
  ],
  "plansText": "套餐：24小时免费试用/周卡7天/月卡31天/年卡366天/永久卡，时长从激活起算，一人一码；购买请联系发行方。",
  "v": 1,
- "seq": 8,
- "issued": 1798460415,
- "sig": "VP9svPWHt0zdraPjlConqW08Q6epyt4tWmk2laPUxZyQ-X-YcoSnF9PSyCkuFoDebzUDLKwHQJolyZqT2t1ZxQ"
+ "seq": 9,
+ "issued": 1798464033,
+ "sig": "lm0zHQWtlErQke2gavSzXL3EETmAAeZ6OFhrniMF0PKDrUuZIbzS8dMHPKl9b9AH7FatiX4M_b4iXmtez0rRgA"
 }
