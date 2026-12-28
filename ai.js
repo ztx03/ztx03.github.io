@@ -1,13 +1,5 @@
 "use strict";
-/* 莫问小馆 AI 纯逻辑（阶段三）：服务商预设、OpenAI 兼容请求/响应、
-   循证提示词拼装、命盘摘要、深断分节、问灵枢 MCP 报文、对话状态机、
-   网络错误分类。无 DOM 依赖，Node 可 require 单测，浏览器挂 window.AI。
-   本文件不发网络请求、不存密钥：发请求与存密钥由界面层/原生桥负责。 */
 const AI = (() => {
-
-  /* ---------- 1. 服务商预设 ---------- */
-  /* url/model 为各家 OpenAI 兼容接口的常用默认值，用户可在设置里改；
-     hint 只指路去官网领密钥，以各官网当下页面为准。 */
   const PROVIDERS = [
     {id: "custom", name: "自定义", url: "", model: "",
       hint: "填任意 OpenAI 兼容接口的地址、模型名与密钥（以该服务商官网说明为准）。"},
@@ -27,13 +19,10 @@ const AI = (() => {
       url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini",
       hint: "到 OpenAI 平台 platform.openai.com 登录后，在「API keys」页创建密钥。"}
   ];
-
   const trunc = (s, n) => {
     const t = String(s == null ? "" : s);
     return t.length > n ? t.slice(0, n) + "…" : t;
   };
-
-  /* ---------- 2. OpenAI 兼容请求体 ---------- */
   function buildChatBody(opts){
     const o = opts || {};
     return {
@@ -43,9 +32,6 @@ const AI = (() => {
       stream: false
     };
   }
-
-  /* ---------- 3. OpenAI 兼容响应解析 ---------- */
-  /* 从错误响应体里摘服务商的 error.message（或 message/error 字符串），截断 120 字 */
   function providerErrorText(bodyText){
     try {
       const j = JSON.parse(bodyText);
@@ -64,7 +50,6 @@ const AI = (() => {
       if (msg){
         if (typeof msg.content === "string") text = msg.content;
         else if (Array.isArray(msg.content)){
-          /* content 为分段数组时，只拼 text 段（兼容 {type:"text",text} 与裸字符串） */
           text = msg.content.map(part => {
             if (typeof part === "string") return part;
             if (part && typeof part.text === "string"
@@ -82,26 +67,27 @@ const AI = (() => {
     if (code === 401 || code === 403)
       return {ok: false, kind: "auth",
         message: `密钥没通过验证（HTTP ${code}）。下一步：去设置里检查密钥是否填对、是否过期、账户是否已开通该模型。${tail}`};
+    if (code === 402)
+      return {ok: false, kind: "balance",
+        message: `账户余额不足（HTTP 402）。下一步：去服务商官网充值或换一家服务商；本地查典与排盘不受影响。${tail}`};
     if (code === 429)
       return {ok: false, kind: "rate",
         message: `请求太频繁或额度受限（HTTP 429）。下一步：稍等一会儿再试；若一直如此，去服务商官网查余额与限额。${tail}`};
+    if (code === 400 || code === 404 || code === 422)
+      return {ok: false, kind: "http",
+        message: `请求被服务商拒绝（HTTP ${code}），多半是模型名或接口地址不对。下一步：去设置里核对模型名与接口地址（应为 chat/completions 形式）。${tail}`};
     if (code >= 500 && code < 600)
       return {ok: false, kind: "server",
         message: `服务商那边出问题了（HTTP ${code}）。下一步：过几分钟重试，或先换一家服务商。${tail}`};
     return {ok: false, kind: "http",
       message: `请求没成功（HTTP ${code || "未知"}）。下一步：检查接口地址与模型名是否填对，再重试。${tail}`};
   }
-
-  /* ---------- 4. 证据拼装 ---------- */
-  /* evidence: askEvidence 返回的 [{book:目录下标, block, text, score}]；
-     catalog: CATALOG 条目 [{id,title,cat}]。原文每条截断 400 字。 */
   function evidenceBlock(evidence, catalog){
     const list = Array.isArray(evidence) ? evidence.filter(e => e && String(e.text || "").trim()) : [];
     if (!list.length) return "（本库未查到直接相关原文）";
     return list.map((e, i) => {
       const book = (Array.isArray(catalog) && catalog[e.book]) || null;
       const title = (book && book.title) || "未知典籍";
-      /* 六亲上/下篇防串引：上篇管祖上父母兄弟，下篇管配偶子女姻亲 */
       let note = "";
       if (title.includes("六亲") && title.includes("上")) note = "（六亲上篇：祖上父母兄弟）";
       else if (title.includes("六亲") && title.includes("下")) note = "（六亲下篇：配偶子女姻亲）";
@@ -110,8 +96,6 @@ const AI = (() => {
       return `[证据${i + 1}] 出自《${title}》${note}${srcType}${eid ? " " + eid : ""}：${trunc(String(e.text).trim(), 400)}`;
     }).join("\n\n");
   }
-
-  /* ---------- 5. 循证系统规则 ---------- */
   const SYSTEM_RULES = [
     "你是「莫问小馆」的八字命理助手，回答必须循证，遵守以下规则：",
     "1. 只依据下面所给的证据原文与命盘事实作答，不凭记忆补充典籍内容。",
@@ -123,21 +107,24 @@ const AI = (() => {
     "7. 不断言生死灾祸，不把命理判断说成定数；健康、法律、投资等问题不替代医疗与法律意见及专业意见，必要时提醒咨询专业人士。",
     "8. 回答按结构组织：问题界定 / 命盘事实 / 采用规则 / 典籍证据 / 观点冲突 / 推理摘要 / 结论 / 局限与待核查；区分排盘事实、规则推导、典籍观点、AI 推断。",
     "9. 引用须带《书名》与证据编号（如 ev:b001:12）；无证据时明说「本地资料未检索到支持依据」。",
-    "10. 格局、旺衰、用神有流派分歧时列不同判据与冲突，不单指标定论，不伪装成确定事实。"
+    "10. 格局、旺衰、用神有流派分歧时列不同判据与冲突，不单指标定论，不伪装成确定事实。",
+    "11. 结果分层标注：排盘算出的事实标【计算】，典籍原文标【原文】，你的判断标【推断】；三层不得混写，推断不得冒充原文或计算结果。",
+    "12. 引文必须逐字复制所给证据原文，不得改写、缩写或凭记忆补写后加引号冒充原文；证据里没有的书名、编号、页码一律不写，查不到就明说查不到。"
   ].join("\n");
-
-  /* ---------- 6. 问命 messages ---------- */
-  /* history: 已有对话消息 [{role, content, status?}]，只取最近 8 条已完成的问答 */
   function buildAskMessages(opts){
     const o = opts || {};
     const system = SYSTEM_RULES + (o.chartContext
       ? `\n\n【命盘上下文】\n${String(o.chartContext).trim()}` : "");
-    const history = (Array.isArray(o.history) ? o.history : [])
+    let history = (Array.isArray(o.history) ? o.history : [])
       .filter(m => m && (m.role === "user" || m.role === "assistant")
         && typeof m.content === "string" && m.content.trim()
         && (m.status == null || m.status === "done"))
       .slice(-8)
       .map(m => ({role: m.role, content: m.content}));
+    const q = String(o.question || "").trim();
+    if (q && history.length && history[history.length - 1].role === "user"
+        && history[history.length - 1].content.trim() === q)
+      history = history.slice(0, -1);
     const user = [
       "【本库证据】",
       evidenceBlock(o.evidence, o.catalog),
@@ -149,8 +136,6 @@ const AI = (() => {
     ].join("\n");
     return [{role: "system", content: system}, ...history, {role: "user", content: user}];
   }
-
-  /* ---------- 7. 命盘摘要（给模型的事实文本） ---------- */
   const ELEM_ORDER = ["木", "火", "土", "金", "水"];
   function wuxingText(counts){
     if (!counts || typeof counts !== "object") return "（无）";
@@ -205,9 +190,6 @@ const AI = (() => {
       lines.push(`排盘提示：${chart.warnings.join("；")}`);
     return lines.join("\n");
   }
-
-  /* ---------- 8. 深断八节 ---------- */
-  /* terms: 离线查典检索词（空格分隔，喂给 askEvidence）；focus: 本节写作要求 */
   const DEEP_SECTIONS = [
     {key: "zonglun", title: "总论",
       terms: "命局总论 格局 旺衰 用神 喜忌 月令 提纲",
@@ -234,8 +216,6 @@ const AI = (() => {
       terms: "大运 流年 应期 起运 运势 吉凶年份",
       focus: "按大运十步逐段谈运势主题与关键年份应期，指出哪几步运最值得把握或留意。"}
   ];
-
-  /* ---------- 9. 深断 messages ---------- */
   function buildDeepMessages(opts){
     const o = opts || {};
     const section = (o.section && typeof o.section === "object")
@@ -253,18 +233,16 @@ const AI = (() => {
       "【本节要求】",
       `只写「${section.title}」这一节，不要写其他节的内容；以「## ${section.title}」作为标题开头。`,
       `本节重点：${section.focus || ""}`,
-      "结论先行、大白话；引用原文必须标《书名》与证据编号且只能引上面给的证据；查不到直接依据时明说「本地资料未检索到支持依据；典籍未查到直接依据，以下为推断」；本节内区分命盘事实、典籍证据、观点冲突与局限。",
+      "结论先行、大白话；分层标注【计算】命盘事实、【原文】典籍证据、【推断】你的判断，三层不混写；引用原文必须逐字复制上面给的证据并标《书名》与证据编号，不得改写冒充原文；查不到直接依据时明说「本地资料未检索到支持依据；典籍未查到直接依据，以下为推断」；本节内区分命盘事实、典籍证据、观点冲突与局限。",
       "篇幅 300–600 字。"
     ].join("\n");
     return [{role: "system", content: SYSTEM_RULES}, {role: "user", content: user}];
   }
-
-  /* ---------- 10. 问灵枢 MCP 纯逻辑 ---------- */
   const LINGSHU_URL = "https://api.asklingshu.com/api/open/v1/classics/mcp/";
   function buildMcpInitialize(id){
     return {jsonrpc: "2.0", id: id == null ? 1 : id, method: "initialize",
       params: {protocolVersion: "2025-03-26", capabilities: {},
-        clientInfo: {name: "mowen-shuku", version: "4.0.0"}}};
+        clientInfo: {name: "mowen-shuku", version: "4.1.0"}}};
   }
   function buildMcpInitialized(){
     return {jsonrpc: "2.0", method: "notifications/initialized", params: {}};
@@ -273,7 +251,6 @@ const AI = (() => {
     return {jsonrpc: "2.0", id: id == null ? 2 : id, method: "tools/call",
       params: {name: name || "", arguments: (args && typeof args === "object") ? args : {}}};
   }
-  /* 兼容纯 JSON 与 SSE（data: 行）两种响应体 */
   function parseMcpResponse(bodyText){
     const raw = String(bodyText == null ? "" : bodyText).trim();
     let payload = null;
@@ -284,7 +261,6 @@ const AI = (() => {
           .filter(line => line.startsWith("data:"))
           .map(line => line.slice(5).trim())
           .filter(s => s && s !== "[DONE]");
-        /* 取最后一个带 result/error 的事件（前面可能是通知） */
         for (let i = datas.length - 1; i >= 0 && !payload; i--){
           try {
             const j = JSON.parse(datas[i]);
@@ -319,10 +295,6 @@ const AI = (() => {
     return {ok: false, kind: "badresponse",
       message: "灵枢返回了结果，但没读到文本。下一步：换个查询词重试。"};
   }
-
-  /* ---------- 11. 对话状态机（纯函数，不改入参） ---------- */
-  /* 消息结构 {id, role, content, status, evidence, error, at}；
-     status: done / pending / failed / interrupted */
   function cloneConv(conv){
     const c = conv || {};
     return {...c, messages: (Array.isArray(c.messages) ? c.messages : []).map(m => ({
@@ -333,7 +305,6 @@ const AI = (() => {
   function newConversation(id, at){
     return {id: id, messages: [], createdAt: at, updatedAt: at};
   }
-  /* 提问先落盘：user 消息 + assistant 占位（pending），防卡退丢问题 */
   function appendPending(conv, qid, aid, question, at){
     const next = cloneConv(conv);
     next.messages.push(
@@ -360,11 +331,9 @@ const AI = (() => {
     return patchMessage(conv, aid, {
       status: "failed", error: String(errorText == null ? "作答失败" : errorText)});
   }
-  /* 重试：把该 assistant 消息置回 pending 并清 error（内容与证据保留不动） */
   function applyPending(conv, aid){
     return patchMessage(conv, aid, {status: "pending", error: null});
   }
-  /* 重开续作：上次没答完的 pending 一律标 interrupted，界面据此续作/重试 */
   function markInterrupted(conv){
     const next = cloneConv(conv);
     next.messages.forEach(m => { if (m.status === "pending") m.status = "interrupted"; });
@@ -374,18 +343,20 @@ const AI = (() => {
     return (conv && Array.isArray(conv.messages) ? conv.messages : [])
       .filter(m => m.status === "pending").length;
   }
-
-  /* ---------- 12. 原生桥网络错误分类 ---------- */
-  /* result: {ok, status, errorKind, error} → {message, retryable} */
   function classifyNetError(result){
     const r = result || {};
     if (r.ok) return {message: "请求成功。", retryable: false};
     const detail = r.error ? `（详情：${trunc(String(r.error).trim(), 120)}）` : "";
     switch (r.errorKind){
       case "offline":
-        return {message: `现在没连上网。下一步：检查网络或 VPN 是否连通，连上后点重试。${detail}`, retryable: true};
+        return {message: `现在没连上网。下一步：检查网络或 VPN 是否连通，连上后点重试。本地查典与排盘不受影响。${detail}`, retryable: true};
       case "timeout":
-        return {message: `请求超时，服务商没及时回话。下一步：稍后再试，或换个更快的网络/服务商。${detail}`, retryable: true};
+        return {message: `请求超时，服务商没及时回话。下一步：稍后再试，或换个更快的网络/服务商。问题已保存，本地查典与排盘不受影响。${detail}`, retryable: true};
+      case "dns":
+      case "connect":
+        return {message: `连不上服务商地址（网络或域名解析问题）。下一步：换个网络或 VPN 节点再试；本地查典与排盘不受影响。${detail}`, retryable: true};
+      case "aborted":
+        return {message: `已停止生成，问题与草稿保留，可重新作答。${detail}`, retryable: true};
       case "tls":
         return {message: `安全连接（TLS/证书）出了问题。下一步：先核对手机系统时间是否准确；若提示证书不受信任，不要点继续，换个网络再试。${detail}`, retryable: false};
       case "blocked":
@@ -402,7 +373,6 @@ const AI = (() => {
         return {message: `请求没成功，原因不明。下一步：点重试；若反复失败，换个网络或服务商。${detail}`, retryable: true};
     }
   }
-
   return {PROVIDERS, buildChatBody, parseChatResponse, evidenceBlock, SYSTEM_RULES,
     buildAskMessages, chartSummaryText, DEEP_SECTIONS, buildDeepMessages,
     LINGSHU_URL, buildMcpInitialize, buildMcpInitialized, buildMcpToolCall, parseMcpResponse,

@@ -1,16 +1,4 @@
 "use strict";
-/* 莫问小馆 排盘纯逻辑（阶段二）：公历/农历互转、节气时刻、真太阳时、四柱、大运、
-   藏干十神、刑冲合害、神煞、纳音、空亡。无 DOM 依赖，Node 可单测。
-   依据与口径：
-   - 节气时刻：太阳视黄经（Schlyter 低精度太阳位置 + 光行差/章动修正），精度约数分钟。
-   - 朔时刻：Meeus《Astronomical Algorithms》新月公式（含主要修正项），精度约数分钟；
-     农历月界以朔日（北京时间日期）为准，月序按「冬至所在月为十一月、两十一月间
-     13 个月时首个无中气月为闰月」的中国历法规则推定。
-   - 藏干/神煞/刑冲合害：从用户 65 篇典籍核对（巳藏丙戊庚、阴干无羊刃、午未合土、
-     子初换日为典籍主口径），见制作日志阶段二。
-   - 大运起运：到节天数÷3，1 天=4 个月、1 时辰=10 天（《大运流年详解总典》口径）。
-   已知局限：未处理 1986–1991 年中国夏令时；节气/朔时刻为天文近似，
-   出生时刻恰在交节/朔日零点前后数分钟内者，结论可能与权威历书差一线，界面会提示。 */
 const PAIPAN = (() => {
   const STEMS = "甲乙丙丁戊己庚辛壬癸";
   const BRANCHES = "子丑寅卯辰巳午未申酉戌亥";
@@ -18,7 +6,6 @@ const PAIPAN = (() => {
   const BRANCH_ELEM = {子:"水",丑:"土",寅:"木",卯:"木",辰:"土",巳:"火",午:"火",未:"土",申:"金",酉:"金",戌:"土",亥:"水"};
   const GEN = {木:"火",火:"土",土:"金",金:"水",水:"木"};
   const CTRL = {木:"土",土:"水",水:"火",火:"金",金:"木"};
-  /* 藏干：本气/中气/余气（典籍主流，巳为丙戊庚） */
   const HIDDEN = {子:["癸"],丑:["己","癸","辛"],寅:["甲","丙","戊"],卯:["乙"],
     辰:["戊","乙","癸"],巳:["丙","戊","庚"],午:["丁","己"],未:["己","丁","乙"],
     申:["庚","壬","戊"],酉:["辛"],戌:["戊","辛","丁"],亥:["壬","甲"]};
@@ -30,7 +17,6 @@ const PAIPAN = (() => {
   const rad = d => d * Math.PI / 180;
   const norm360 = d => ((d % 360) + 360) % 360;
   const angDiff = (a, b) => ((a - b + 540) % 360) - 180;
-
   function tenGod(dayStem, otherStem){
     const de = STEM_ELEM[dayStem], oe = STEM_ELEM[otherStem];
     const same = (STEMS.indexOf(dayStem) % 2) === (STEMS.indexOf(otherStem) % 2);
@@ -46,8 +32,6 @@ const PAIPAN = (() => {
     for (let i = 0; i < 60; i++) if (gz(i) === s) return i;
     return -1;
   }
-
-  /* ---------- 日期基础 ---------- */
   const isLeapYear = y => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   function daysInSolarMonth(y, m){
     return [31, isLeapYear(y) ? 29 : 28, 31,30,31,30,31,31,30,31,30,31][m - 1];
@@ -71,28 +55,72 @@ const PAIPAN = (() => {
   const fmtDate = o => `${o.y}-${String(o.m).padStart(2,"0")}-${String(o.d).padStart(2,"0")}`;
   const fmtCst = ts => { const p = cstPartsOfTs(ts);
     return `${fmtDate(p)} ${String(p.hour).padStart(2,"0")}:${String(p.minute).padStart(2,"0")}`; };
-
-  /* ---------- 太阳视黄经与节气 ---------- */
-  function sunLongitude(ts){
-    const jd = ts / DAY_MS + 2440587.5;
-    const d = jd - 2451543.5; // Schlyter day number
-    const w = 282.9404 + 4.70935e-5 * d;
-    const e = 0.016709 - 1.151e-9 * d;
-    const M = norm360(356.0470 + 0.9856002585 * d);
-    const Mr = rad(M);
-    let E = M + (180 / Math.PI) * e * Math.sin(Mr) * (1 + e * Math.cos(Mr));
-    for (let i = 0; i < 3; i++){
-      const Er = rad(E);
-      E = E - (E - (180 / Math.PI) * e * Math.sin(Er) - M) / (1 - e * Math.cos(Er));
+  function deltaTSeconds(year){
+    const A = [[1900,-2.7],[1920,21.2],[1940,24.3],[1960,33.2],[1980,50.5],
+      [2000,63.8],[2020,69.4],[2050,85],[2100,150]];
+    if (year <= A[0][0]) return A[0][1];
+    for (let i = 1; i < A.length; i++){
+      if (year <= A[i][0]){
+        const [x0, y0] = A[i - 1], [x1, y1] = A[i];
+        return y0 + (y1 - y0) * (year - x0) / (x1 - x0);
+      }
     }
-    const Er = rad(E);
-    const xv = Math.cos(Er) - e, yv = Math.sqrt(1 - e * e) * Math.sin(Er);
-    const v = Math.atan2(yv, xv) * 180 / Math.PI;
-    let lon = norm360(v + w);
+    return 150;
+  }
+  const VSOP_L = [
+    [[175347046,0,0],[3341656,4.6692568,6283.07585],[34894,4.6261,12566.1517],
+     [3497,2.7441,5753.3849],[3418,2.8289,3.5231],[3136,3.6277,77713.7715],
+     [2676,4.4181,7860.4194],[2343,6.1352,3930.2097],[1320,0.7425,11506.7698],
+     [1273,2.0371,529.691],[1199,1.1096,1577.3435],[990,5.233,5884.927],
+     [902,2.045,26.298],[857,3.508,398.149],[780,1.179,5223.694],
+     [753,2.533,5507.553],[505,4.583,18849.228],[492,4.205,775.523],
+     [357,2.92,0.067],[317,5.849,11790.629],[284,1.899,796.298],
+     [271,0.315,10977.079],[243,0.345,5486.778],[206,4.806,2544.314],
+     [205,1.869,5573.143],[202,2.445,6069.777],[156,0.833,213.299],
+     [132,3.411,2942.463],[126,1.083,20.775],[115,0.645,0.98],
+     [103,0.636,4694.003],[102,0.976,15720.839],[102,4.267,7.114],
+     [99,6.21,2146.17],[98,0.68,155.42],[86,5.98,161000.69],[85,1.3,6275.96],
+     [85,3.67,71430.7],[80,1.81,17260.15],[79,3.04,12036.46],[75,1.76,5088.63],
+     [74,3.5,3154.69],[74,4.68,801.82],[70,0.83,9437.76],[62,3.98,8827.39],
+     [61,1.82,7084.9],[57,2.78,6286.6],[56,2.19,426.598],[56,0.08,4210.482],
+     [52,1.28,19651.074],[52,0.48,8011.778],[51,0.27,3154.69],[49,0.04,12036.46],
+     [47,3.29,17260.15],[46,5.43,90955.75],[45,2.37,5088.63]],
+    [[628331966747,0,0],[206059,2.678235,6283.07585],[4303,2.6351,12566.1517],
+     [425,1.59,3.523],[119,5.796,26.298],[109,2.966,1577.343],[93,2.59,18849.23],
+     [72,1.14,529.69],[68,1.87,398.15],[67,4.41,5507.55],[59,2.89,5223.69],
+     [56,2.17,155.42],[45,0.4,796.3],[36,0.47,775.52],[29,2.65,7.11],
+     [21,5.34,0.98],[19,1.85,5486.78],[19,4.97,213.3],[17,2.99,2544.31],
+     [16,0.03,2146.17],[16,1.43,2942.46],[15,1.21,10977.08],[12,2.83,1748.02],
+     [12,3.26,5088.63],[12,5.27,1194.45],[12,2.08,4694],[11,0.77,553.57],
+     [10,1.3,6286.6],[10,4.24,1349.87],[9,2.7,242.73],[9,5.64,951.72],
+     [8,5.3,2352.87],[6,2.65,9437.76],[6,4.67,4690.48]],
+    [[52919,0,0],[8720,1.0721,6283.0758],[309,0.867,12566.152],[27,0.05,3.52],
+     [16,5.19,26.3],[16,3.68,155.42],[10,0.76,18849.23],[9,2.06,77713.77],
+     [7,0.83,775.52],[5,4.66,1577.34]],
+    [[289,5.844,6283.076],[35,0,0],[17,5.49,12566.15],[3,5.2,155.42],
+     [1,4.72,3.52],[1,5.3,242.73],[1,5.97,110.15]],
+    [[114,3.142,0],[8,4.13,6283.08],[1,3.84,12566.15]],
+    [[1,3.14,0]]
+  ];
+  function sunLongitude(ts){
+    const yearApprox = 1970 + ts / (365.25 * DAY_MS);
+    const jd = (ts + deltaTSeconds(yearApprox) * 1000) / DAY_MS + 2440587.5; // TT
+    const tau = (jd - 2451545.0) / 365250;
+    let L = 0, tauPow = 1;
+    for (const table of VSOP_L){
+      let sum = 0;
+      for (const [a, b, c] of table) sum += a * Math.cos(b + c * tau);
+      L += sum * tauPow;
+      tauPow *= tau;
+    }
+    let lon = norm360(L / 1e8 * 180 / Math.PI + 180); // 地心视黄经（未含章动/光行差）
     const T = (jd - 2451545.0) / 36525;
     const omega = 125.04 - 1934.136 * T;
-    lon = norm360(lon - 0.00569 - 0.00478 * Math.sin(rad(omega))); // 光行差+章动
-    return lon;
+    const Lsun = 280.4665 + 36000.7698 * T;
+    const Lmoon = 218.3165 + 481267.8813 * T;
+    const dpsi = (-17.20 * Math.sin(rad(omega)) - 1.32 * Math.sin(rad(2 * Lsun))
+      - 0.23 * Math.sin(rad(2 * Lmoon)) + 0.21 * Math.sin(rad(2 * omega))) / 3600;
+    return norm360(lon + dpsi - 0.00569); // 章动 + 光行差
   }
   const TERMS = [
     ["小寒",285],["大寒",300],["立春",315],["雨水",330],["惊蛰",345],["春分",0],
@@ -111,7 +139,7 @@ const PAIPAN = (() => {
     const jan1 = Date.UTC(year, 0, 1);
     const guess = jan1 + ((lon - 280 + 360) % 360) / 0.98564736 * DAY_MS;
     let lo = guess - 4 * DAY_MS, hi = guess + 4 * DAY_MS;
-    for (let i = 0; i < 60; i++){
+    for (let i = 0; i < 45; i++){
       const mid = (lo + hi) / 2;
       if (angDiff(sunLongitude(mid), lon) < 0) lo = mid; else hi = mid;
     }
@@ -120,8 +148,6 @@ const PAIPAN = (() => {
     return ts;
   }
   const lichunTs = year => termInstant(year, 315);
-
-  /* ---------- 朔与农历 ---------- */
   function newMoonTs(k){ // Meeus 新月，返回 UTC 时间戳
     const T = k / 1236.85, T2 = T * T, T3 = T2 * T, T4 = T3 * T;
     let jde = 2451550.09766 + 29.530588861 * k + 0.00015437 * T2
@@ -141,13 +167,13 @@ const PAIPAN = (() => {
       + 0.00003 * s(Mp + M - 2 * F) + 0.00003 * s(2 * Mp + 2 * F)
       - 0.00003 * s(Mp + M + 2 * F) + 0.00003 * s(Mp - M + 2 * F)
       - 0.00002 * s(Mp - M - 2 * F) - 0.00002 * s(3 * Mp + M) + 0.00002 * s(4 * Mp);
-    return (jde - 2440587.5) * DAY_MS;
+    const tsTT = (jde - 2440587.5) * DAY_MS;
+    return tsTT - deltaTSeconds(1970 + tsTT / (365.25 * DAY_MS)) * 1000; // JDE(TT) -> UTC
   }
   const monthCache = new Map();
-  /* 构建覆盖农历 year 年的月序（自上一年冬至月起） */
   function lunarMonths(year){
     if (monthCache.has(year)) return monthCache.get(year);
-    const from = serialOf(year - 1, 11, 1), to = serialOf(year + 1, 4, 1);
+    const from = serialOf(year - 1, 11, 1), to = serialOf(year + 2, 2, 1);
     const k0 = Math.round(((from * DAY_MS + 2440587.5 * DAY_MS) / DAY_MS - 2451550.09766) / 29.530588861) - 2;
     const starts = [];
     for (let k = k0; ; k++){
@@ -158,9 +184,8 @@ const PAIPAN = (() => {
     starts.sort((a, b) => a.start - b.start);
     for (let i = 0; i < starts.length - 1; i++) starts[i].length = starts[i + 1].start - starts[i].start;
     starts.pop();
-    // 中气日期集合
     const zq = new Set();
-    for (let y = year - 2; y <= year + 1; y++)
+    for (let y = year - 2; y <= year + 2; y++)
       ZHONGQI_LON.forEach(lon => zq.add(cstSerialOfTs(termInstant(y, lon))));
     starts.forEach(mo => {
       mo.hasZhongqi = false;
@@ -168,23 +193,25 @@ const PAIPAN = (() => {
     });
     const dzPrev = cstSerialOfTs(termInstant(year - 1, 270));
     const dzCurr = cstSerialOfTs(termInstant(year, 270));
-    const i11a = starts.findIndex(mo => dzPrev >= mo.start && dzPrev < mo.start + mo.length);
-    const i11b = starts.findIndex(mo => dzCurr >= mo.start && dzCurr < mo.start + mo.length);
+    const dzNext = cstSerialOfTs(termInstant(year + 1, 270));
+    const find11 = dz => starts.findIndex(mo => dz >= mo.start && dz < mo.start + mo.length);
+    const i11a = find11(dzPrev), i11b = find11(dzCurr), i11c = find11(dzNext);
     if (i11a < 0 || i11b < 0) throw new Error("农历推算失败（年份超出支持范围）");
-    let leapIdx = -1;
-    if (i11b - i11a === 13){
-      for (let i = i11a + 1; i < i11b; i++) if (!starts[i].hasZhongqi){ leapIdx = i; break; }
-    }
-    let ly = year - 1, m = 11;
-    for (let i = i11a; i < starts.length; i++){
-      starts[i].lunarYear = ly; starts[i].month = m; starts[i].leap = (i === leapIdx);
-      if (i === leapIdx) continue; // 闰月不推进月序，下月仍为 m 的下一月
-      if (m === 12){ ly += 1; m = 1; } else m += 1;
-      // 注意：闰月之后的一月应为 m（闰月重复上一月号），上面 continue 后 m 未变，
-      // 但下一轮赋值会把 m 给下月，等于重复——需在闰月轮先推进一次：
-      if (i + 1 === leapIdx){ /* 下一月是闰月，月号应与本月相同，故回退推进 */ 
-        if (m === 1){ ly -= 1; m = 12; } else m -= 1;
+    const leapSet = new Set();
+    [[i11a, i11b], [i11b, i11c]].forEach(([a, b]) => {
+      if (a >= 0 && b - a === 13){
+        for (let i = a + 1; i < b; i++) if (!starts[i].hasZhongqi){ leapSet.add(i); break; }
       }
+    });
+    let ly = year - 1, m = 11, prevLy = ly, prevM = m;
+    for (let i = i11a; i < starts.length; i++){
+      if (leapSet.has(i)){
+        starts[i].lunarYear = prevLy; starts[i].month = prevM; starts[i].leap = true;
+        continue; // 闰月不推进月序，下一月仍为待赋的 ly/m
+      }
+      starts[i].lunarYear = ly; starts[i].month = m; starts[i].leap = false;
+      prevLy = ly; prevM = m;
+      if (m === 12){ ly += 1; m = 1; } else m += 1;
     }
     const out = starts.slice(i11a);
     monthCache.set(year, out);
@@ -211,16 +238,12 @@ const PAIPAN = (() => {
     if (d > mo.length) throw new Error(`农历${ly}年${leap ? "闰" : ""}${m}月只有${mo.length}天，没有${d}日`);
     return ymdOfSerial(mo.start + d - 1);
   }
-
-  /* ---------- 真太阳时 ---------- */
   function equationOfTimeMinutes(y, m, d, hour){
     const start = serialOf(y, 1, 1), doy = serialOf(y, m, d) - start + 1;
     const gamma = 2 * Math.PI / 365 * (doy - 1 + ((hour || 12) - 12) / 24);
     return 229.18 * (0.000075 + 0.001868 * Math.cos(gamma) - 0.032077 * Math.sin(gamma)
       - 0.014615 * Math.cos(2 * gamma) - 0.040849 * Math.sin(2 * gamma));
   }
-
-  /* ---------- 四柱 ---------- */
   const ANCHOR_SERIAL = 14155; // 历法锚点序号（丙子日）
   const ANCHOR_IDX = 12; // 丙子在六十甲子中序位 12（甲子0、乙丑1、丙寅2…丙子12）
   function jieInstantsAround(ts){
@@ -250,8 +273,6 @@ const PAIPAN = (() => {
     return {baziYear, yearIdx, monthIdx, dayIdx, hourIdx, curJie,
       pillars: [gz(yearIdx), gz(monthIdx), gz(dayIdx), gz(hourIdx)]};
   }
-
-  /* ---------- 大运 ---------- */
   function dayun(birthTs, gender, base){
     const yearStemIdx = base.yearIdx % 10;
     const yangYear = yearStemIdx % 2 === 0;
@@ -278,8 +299,6 @@ const PAIPAN = (() => {
     return {forward, jieName: target.name, jieTs: target.ts, diffDays: Math.round(diffDays * 100) / 100,
       qiyun: {years: qy, months: qm, days: qd}, list};
   }
-
-  /* ---------- 刑冲合害 / 神煞 / 空亡 ---------- */
   function relations(pillars){
     const stems = pillars.map(p => p[0]), branches = pillars.map(p => p[1]);
     const labels = ["年","月","日","时"], out = [];
@@ -304,12 +323,10 @@ const PAIPAN = (() => {
       "branch", () => "相害");
     pair([["子","酉"],["丑","辰"],["寅","亥"],["卯","午"],["巳","申"],["未","戌"]],
       "branch", () => "相破");
-    // 自刑
     ["辰","午","酉","亥"].forEach(b => {
       const n = branches.filter(x => x === b).length;
       if (n >= 2) out.push(`${b}${b}自刑（${n}见）`);
     });
-    // 三合 / 三会（全见）
     [["申","子","辰","水"],["亥","卯","未","木"],["寅","午","戌","火"],["巳","酉","丑","金"]]
       .forEach(([a,b,c,e]) => { if ([a,b,c].every(x => branches.includes(x))) out.push(`${a}${b}${c}三合${e}局`); });
     [["寅","卯","辰","木"],["巳","午","未","火"],["申","酉","戌","金"],["亥","子","丑","水"]]
@@ -341,7 +358,6 @@ const PAIPAN = (() => {
         if (row) mark(name, row[col], basis + "查");
       });
     });
-    // 同名同柱合并依据（如将星年支/日支双查同落一柱）
     const merged = new Map();
     out.forEach(x => {
       const k = x.name + x.at;
@@ -357,8 +373,6 @@ const PAIPAN = (() => {
     for (let i = 0; i < 10; i++) branches.push(BRANCHES[(xunStart + i) % 12]);
     return [...BRANCHES].filter(b => !branches.includes(b));
   }
-
-  /* ---------- 主入口 ---------- */
   function computeChart(input){
     const {calendar, year, month, day, hour, minute, leap, gender,
       longitude, useTrueSolar, ziSchool} = input;
@@ -402,12 +416,13 @@ const PAIPAN = (() => {
     });
     const lunar = solarToLunar(solar.y, solar.m, solar.d);
     const dy = dayun(ts, gender, base);
-    // 边界提示：校正后时刻距交节/立春 30 分钟内，或钟表时间在 23 点档
     const warnings = [];
     const jies = jieInstantsAround(ts);
     const nearJie = jies.find(j => Math.abs(j.ts - ts) <= 30 * 60000);
     if (nearJie) warnings.push(`出生时刻距「${nearJie.name}」交节约 ${Math.round(Math.abs(nearJie.ts - ts) / 60000)} 分钟，节气时刻为天文近似，月柱（或年柱）请与权威历书复核。`);
     const cp = cstPartsOfTs(ts);
+    if (inChinaDst(solar.y, solar.m, solar.d))
+      warnings.push("出生日期在 1986–1991 年中国夏令时实行期内：本盘按输入钟表时刻直接排，未自动减 1 小时。若出生记录为夏令时钟表时刻，请减 1 小时再排并双盘对照。");
     if (cp.hour === 23) warnings.push("校正后为 23 点档（晚子时），两派日柱不同：本盘按所选口径排，另一派日柱顺延/回退一日，典籍建议双盘对照。");
     return {
       input: {...input, ziSchool: school},
@@ -426,7 +441,39 @@ const PAIPAN = (() => {
       warnings
     };
   }
-  /* 手动四柱的完整命盘详情（无大运） */
+  const CHINA_DST = {1986: [[5,4],[9,14]], 1987: [[4,12],[9,13]],
+    1988: [[4,17],[9,11]], 1989: [[4,16],[9,17]], 1990: [[4,15],[9,16]],
+    1991: [[4,14],[9,15]]};
+  function inChinaDst(y, m, d){
+    const r = CHINA_DST[y];
+    if (!r) return false;
+    const ser = serialOf(y, m, d);
+    return ser >= serialOf(y, r[0][0], r[0][1]) && ser <= serialOf(y, r[1][0], r[1][1]);
+  }
+  const LIURI_NOTE = "流日按公历日干支（子正换日）逐日顺推，十神以日主对流日天干论；若按子初换日，23:00 后已入次日干支。";
+  function dayGanzhiOfSerial(serial){
+    const idx = ((serial - ANCHOR_SERIAL + ANCHOR_IDX) % 60 + 60) % 60;
+    return {idx, ganzhi: gz(idx)};
+  }
+  function liuriList(start, count, dayStem){
+    if (!start || !Number.isInteger(start.y) || !Number.isInteger(start.m)
+        || !Number.isInteger(start.d))
+      throw new Error("流日起始日期须为 {y,m,d}");
+    const n = Math.max(1, Math.min(366, Math.floor(count) || 14));
+    const s0 = serialOf(start.y, start.m, start.d), out = [];
+    for (let i = 0; i < n; i++){
+      const date = ymdOfSerial(s0 + i);
+      const {ganzhi} = dayGanzhiOfSerial(s0 + i);
+      const stem = ganzhi[0], branch = ganzhi[1];
+      const mainHidden = HIDDEN[branch][0];
+      out.push({date: fmtDate(date), y: date.y, m: date.m, d: date.d,
+        ganzhi, stem, branch,
+        tenGod: dayStem ? tenGod(dayStem, stem) : "",
+        branchTenGod: dayStem ? tenGod(dayStem, mainHidden) : "",
+        branchMainHidden: mainHidden});
+    }
+    return out;
+  }
   function chartFromPillars(pillars){
     const dayStem = pillars[2][0], labels = ["年柱","月柱","日柱","时柱"];
     const detail = pillars.map((p, i) => ({
@@ -446,11 +493,10 @@ const PAIPAN = (() => {
       relations: relations(pillars), shensha: shensha(pillars),
       kongwang: kongwang(pillars[2]), warnings: []};
   }
-
   return {STEMS, BRANCHES, STEM_ELEM, BRANCH_ELEM, HIDDEN, NAYIN, tenGod, gz, gzIndex,
     validSolarDate, daysInSolarMonth, solarToLunar, lunarToSolar, termInstant, lichunTs,
     equationOfTimeMinutes, pillarsAt, computeChart, chartFromPillars, relations, shensha,
-    kongwang, fmtCst, TERMS};
+    kongwang, fmtCst, TERMS, inChinaDst, liuriList, LIURI_NOTE, deltaTSeconds};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = PAIPAN;
 if (typeof window !== "undefined") window.PAIPAN = PAIPAN;

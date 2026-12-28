@@ -1,6 +1,4 @@
 "use strict";
-/* 莫问小馆 4.0 正式版：典籍授权 UI、新手引导、普通/专业模式、法务文案、
-   PWA 密钥与联网回退。授权判断只认 VAULT 解密成功，不做界面模拟。 */
 const FORMAL = (() => {
   const SETTINGS_KEY = "mw.xiaoguan.formal";
   const defaults = { mode: "normal", autoLockMin: 15, onboarded: false };
@@ -23,8 +21,6 @@ const FORMAL = (() => {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   let lockTimer = null, hiddenAt = 0, readyResolve;
   const ready = new Promise(r => { readyResolve = r; });
-
-  /* ---------- 密文字节读取：安卓原生桥白名单 / PWA fetch ---------- */
   async function fetchBytes(path) {
     const bridge = window.AndroidBridge;
     if (bridge && bridge.readVaultAssetBase64) {
@@ -32,14 +28,14 @@ const FORMAL = (() => {
       if (!b64) throw new Error("典籍授权数据读取失败");
       return VAULT._unb64(b64);
     }
+    
     if (path === "vault/index.enc") {
-      let text = "";
-      for (let i = 1; i <= 4; i++) {
+      const parts = await Promise.all([1, 2, 3, 4].map(async i => {
         const r = await fetch(path + ".b64.part" + i, { cache: "force-cache" });
         if (!r.ok) throw new Error("典籍授权数据读取失败（" + r.status + "）");
-        text += await r.text();
-      }
-      return VAULT._unb64(text.replace(/\s+/g, ""));
+        return r.text();
+      }));
+      return VAULT._unb64(parts.join("").replace(/\s+/g, ""));
     }
     const hosted = path.endsWith(".enc") ? path + ".b64" : path;
     const res = await fetch(hosted, { cache: "force-cache" });
@@ -54,8 +50,6 @@ const FORMAL = (() => {
     renderAuthState();
     readyResolve(true);
   }
-
-  /* ---------- PWA 密钥：不可导出 CryptoKey 加密存本机 ---------- */
   const webSecrets = {}; // 明文仅内存
   function idbKey() {
     return new Promise((resolve, reject) => {
@@ -133,8 +127,146 @@ const FORMAL = (() => {
         errorKind: navigator.onLine ? "other" : "offline" };
     }
   }
-
-  /* ---------- 授权状态与锁定 ---------- */
+  const LIC_KEY = "mw.xiaoguan.license";
+  let licState = null; // {code, record, lastOnline, maxSeen, config}
+  let licEval = { state: "none" };
+  let legacyUnlocked = false;
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  async function sealedSave(text) {
+    const bridge = window.AndroidBridge;
+    if (bridge && bridge.saveSealedSlot) return !!bridge.saveSealedSlot("license", text);
+    try {
+      const key = await idbKey();
+      const nonce = crypto.getRandomValues(new Uint8Array(12));
+      const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key,
+        new TextEncoder().encode(text));
+      safeStorage.setItem(LIC_KEY, JSON.stringify(
+        { nonce: VAULT._b64(nonce), data: VAULT._b64(ct) }));
+      return true;
+    } catch (e) { return false; }
+  }
+  async function sealedLoad() {
+    const bridge = window.AndroidBridge;
+    if (bridge && bridge.loadSealedSlot) return bridge.loadSealedSlot("license") || null;
+    try {
+      const raw = safeStorage.getItem(LIC_KEY);
+      if (!raw) return null;
+      const rec = JSON.parse(raw), key = await idbKey();
+      const plain = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: VAULT._unb64(rec.nonce) }, key, VAULT._unb64(rec.data));
+      return new TextDecoder().decode(plain);
+    } catch (e) { return null; }
+  }
+  async function persistLic() {
+    if (licState) await sealedSave(JSON.stringify(licState));
+  }
+  function planName(plan) {
+    return { month: "月卡", year: "年卡", permanent: "永久卡" }[plan] || plan;
+  }
+  function fmtDate(ts) {
+    return ts ? new Date(ts * 1000).toLocaleDateString("zh-CN") : "永久";
+  }
+  function evalLic() {
+    if (!licState || !licState.record) { licEval = { state: "none" }; return licEval; }
+    licState.maxSeen = Math.max(licState.maxSeen || 0, nowSec());
+    licEval = LICENSE.evaluate(licState.record, licState.config || null,
+      nowSec(), licState.lastOnline || licState.record.iat, licState.maxSeen);
+    return licEval;
+  }
+  const LIC_OK = ["active", "grace", "expiring"];
+  async function applyLicUnlock() {
+    const ev = evalLic();
+    if (!LIC_OK.includes(ev.state)) return false;
+    const r = await LICENSE.verifyCode(licState.code);
+    await VAULT.unlockWithDek(r.dekRaw);
+    legacyUnlocked = false;
+    return true;
+  }
+  async function activateWithCode(code) {
+    const r = await LICENSE.verifyCode(code);
+    const prev = licState;
+    licState = { code: String(code).trim(),
+      record: { id: r.id, plan: r.plan, iat: r.iat, exp: r.exp, policy: r.policy },
+      lastOnline: nowSec(), maxSeen: nowSec(),
+      config: prev ? prev.config : null };
+    const ev = evalLic();
+    if (ev.state === "expired") { licState = prev; throw new Error("激活码已到期，请联系发行方续期"); }
+    if (ev.state === "revoked") { licState = prev; throw new Error("该激活码已被撤销，请联系发行方"); }
+    await persistLic();
+    await VAULT.unlockWithDek(r.dekRaw);
+    legacyUnlocked = false;
+    fetchRemoteConfig();
+    return r;
+  }
+  async function fetchRemoteConfig() {
+    try {
+      const res = await fetch(LICENSE.CONFIG_URL, { cache: "no-store" });
+      if (!res.ok) return false;
+      const signed = await res.json();
+      const lastSeq = licState && licState.config ? licState.config.seq : 0;
+      let conf;
+      try { conf = await LICENSE.verifyConfig(signed, null, lastSeq); }
+      catch (e) {
+        if (/旧版本/.test(e.message) && licState) {
+          licState.lastOnline = nowSec(); await persistLic(); renderAuthState();
+          return true;
+        }
+        return false;
+      }
+      if (!licState) licState = { code: null, record: null, config: conf,
+        lastOnline: nowSec(), maxSeen: nowSec() };
+      else { licState.config = conf; licState.lastOnline = nowSec(); }
+      await persistLic();
+      const ev = evalLic();
+      if (isUnlocked() && !legacyUnlocked && !LIC_OK.includes(ev.state))
+        lock(ev.state === "revoked" ? "激活码已被撤销，典籍已锁定，个人数据保留"
+          : ev.state === "expired" ? "授权已到期，典籍已锁定，个人数据保留"
+          : "需要联网重新验证授权，典籍已锁定");
+      renderAuthState(); renderRemoteBanner();
+      return true;
+    } catch (e) { return false; }
+  }
+  function renderRemoteBanner() {
+    const conf = licState && licState.config;
+    let el = $("#formal-remote-banner");
+    const home = $("#view-library");
+    if (!conf || !home) { if (el) el.remove(); return; }
+    const msgs = [];
+    if (conf.announcement) msgs.push(conf.announcement);
+    if (conf.latest && LICENSE.cmpVersion(conf.latest, LICENSE.APP_VERSION) > 0)
+      msgs.push("有新版本 " + conf.latest + " 可更新" +
+        (conf.changelog ? "：" + conf.changelog : ""));
+    if (conf.minVersion && LICENSE.cmpVersion(conf.minVersion, LICENSE.APP_VERSION) > 0)
+      msgs.push("当前版本过低，请更新到 " + conf.minVersion + " 后继续使用典籍授权");
+    if (!msgs.length) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "formal-remote-banner"; el.className = "card formal-banner";
+      el.setAttribute("aria-live", "polite");
+      home.insertBefore(el, home.children[1] || null);
+    }
+    el.innerHTML = "<span>" + msgs.map(esc).join("<br>") + "</span>" +
+      (conf.downloadUrl ? '<a class="primary formal-dl" href="' + esc(conf.downloadUrl) +
+        '" target="_blank" rel="noopener">获取更新</a>' : "");
+  }
+  function licStatusText() {
+    if (legacyUnlocked)
+      return "旧发行密码解锁中（迁移期）：功能完整，建议联系发行方兑换激活码，未来版本将逐步停用统一密码。";
+    if (!licState || !licState.record)
+      return "未激活：可看目录、分类与简介，激活后阅读、检索与 AI 查典。";
+    const r = licState.record, ev = licEval;
+    const base = planName(r.plan) + " · 编号 " + r.id.slice(0, 8) + "… · 到期 " + fmtDate(r.exp);
+    if (ev.state === "active") return "授权有效：" + base;
+    if (ev.state === "expiring") return "授权即将到期：" + base + "，请提前续期";
+    if (ev.state === "grace") {
+      const h = Math.max(0, Math.floor((ev.offlineRemainSec || 0) / 3600));
+      return "离线宽限中：" + base + "；约 " + h + " 小时内联网即可自动验证恢复";
+    }
+    if (ev.state === "reverify") return "需要联网重新验证：" + base + "；连上网打开应用即自动恢复，数据不丢";
+    if (ev.state === "expired") return "授权已到期：" + base + "；个人档案与笔记保留，续期后恢复";
+    if (ev.state === "revoked") return "授权已撤销：" + base + "；个人数据保留，请联系发行方";
+    return base;
+  }
   function isUnlocked() { return VAULT.isUnlocked(); }
   function guard(action) {
     if (isUnlocked()) return true;
@@ -142,9 +274,8 @@ const FORMAL = (() => {
     return false;
   }
   function lock(reason) {
-    VAULT.lock();
+    VAULT.lock(); legacyUnlocked = false;
     clearTimeout(lockTimer);
-    // 清理明文驻留：阅读器、检索/查典结果、AI 对话引用区、搜索缓存
     if (typeof window.__formalClearPlaintext === "function") window.__formalClearPlaintext();
     ["#reader-body", "#search-results", "#ask-results", "#toc"].forEach(sel => {
       const el = $(sel); if (el) el.innerHTML = "";
@@ -167,8 +298,6 @@ const FORMAL = (() => {
     else if (isUnlocked() && hiddenAt && Date.now() - hiddenAt > 60000)
       lock("离开期间已自动锁定典籍");
   });
-
-  /* ---------- 通用弹窗 ---------- */
   function dialog(html) {
     closeDialog();
     const wrap = document.createElement("div");
@@ -185,52 +314,72 @@ const FORMAL = (() => {
     if (w) w.remove();
   }
   document.addEventListener("keydown", e => { if (e.key === "Escape") closeDialog(); });
-
   function openUnlock(note) {
+    const conf = licState && licState.config;
     const wrap = dialog(`
-      <h2>解锁典籍授权</h2>
-      <p class="hint">${esc(note || "输入统一授权密码，一次解锁全部 65 部典籍。密码由发行方私下提供，本应用不保存密码。")}</p>
-      <label class="setting">授权密码
-        <span class="pw-row"><input id="formal-pw" type="password" autocomplete="current-password"
-          placeholder="输入授权密码…" aria-label="授权密码">
-        <button type="button" class="ghost" id="formal-pw-toggle" aria-label="显示或隐藏密码">显示</button></span>
+      <h2>激活典籍授权</h2>
+      <p class="hint">${esc(note || "粘贴激活码，一次解锁全部 65 部典籍。激活码由发行方私下提供，与安装包分开发送。")}</p>
+      <label class="setting">激活码
+        <textarea id="formal-code" rows="4" spellcheck="false" autocomplete="off"
+          placeholder="MW41 …（完整粘贴）" aria-label="激活码"></textarea>
       </label>
-      <div class="error" id="formal-pw-error" aria-live="polite"></div>
+      <div class="error" id="formal-code-error" aria-live="polite"></div>
       <div class="row">
-        <button class="primary" id="formal-pw-submit">解锁全部典籍</button>
-        <button class="ghost" id="formal-pw-cancel">先看目录</button>
+        <button class="primary" id="formal-code-submit">激活并解锁</button>
+        <button class="ghost" id="formal-code-cancel">先看目录</button>
       </div>
-      <p class="hint">忘记密码无法在应用内找回，请联系发行方。离线统一密码提高访问门槛，但不能实现远程撤销，详见授权说明。</p>`);
+      ${conf && conf.plansText ? `<p class="hint">${esc(conf.plansText)}</p>` : ""}
+      <details class="formal-legacy">
+        <summary>已有旧发行密码？迁移期仍可解锁</summary>
+        <p class="hint">4.0 时期的统一发行密码在 4.1 迁移期继续有效，升级不会锁死；建议随后联系发行方兑换一人一码的激活码。</p>
+        <label class="setting">旧发行密码
+          <span class="pw-row"><input id="formal-pw" type="password" autocomplete="current-password"
+            placeholder="输入旧发行密码…" aria-label="旧发行密码">
+          <button type="button" class="ghost" id="formal-pw-toggle" aria-label="显示或隐藏密码">显示</button></span>
+        </label>
+        <div class="row"><button class="ghost" id="formal-pw-submit">用旧密码解锁</button></div>
+      </details>`);
+    const err = wrap.querySelector("#formal-code-error");
+    wrap.querySelector("#formal-code-cancel").addEventListener("click", closeDialog);
+    wrap.querySelector("#formal-code-submit").addEventListener("click", async e => {
+      const btn = e.currentTarget, code = wrap.querySelector("#formal-code").value;
+      if (!code.trim()) { err.textContent = "先粘贴激活码。"; return; }
+      btn.disabled = true; btn.textContent = "验证中…"; err.textContent = "";
+      try {
+        await ready;
+        const r = await activateWithCode(code);
+        closeDialog(); armAutoLock(); renderAuthState();
+        if (typeof renderLibrary === "function") renderLibrary();
+        if (typeof toast === "function")
+          toast("激活成功：" + planName(r.plan) + "，65 部典籍全部开放");
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false; btn.textContent = "激活并解锁";
+      }
+    });
     const input = wrap.querySelector("#formal-pw");
     wrap.querySelector("#formal-pw-toggle").addEventListener("click", e => {
       input.type = input.type === "password" ? "text" : "password";
       e.currentTarget.textContent = input.type === "password" ? "显示" : "隐藏";
     });
-    wrap.querySelector("#formal-pw-cancel").addEventListener("click", closeDialog);
-    const submit = async () => {
-      const btn = wrap.querySelector("#formal-pw-submit");
-      const err = wrap.querySelector("#formal-pw-error");
-      if (!input.value) { err.textContent = "先输入授权密码。"; return; }
+    wrap.querySelector("#formal-pw-submit").addEventListener("click", async e => {
+      const btn = e.currentTarget;
+      if (!input.value) { err.textContent = "先输入旧发行密码。"; return; }
       btn.disabled = true; btn.textContent = "验证中…"; err.textContent = "";
       try {
         await ready;
         await VAULT.unlock(input.value);
-        input.value = "";
-        closeDialog();
-        armAutoLock();
-        renderAuthState();
+        input.value = ""; legacyUnlocked = true;
+        closeDialog(); armAutoLock(); renderAuthState();
         if (typeof renderLibrary === "function") renderLibrary();
-        if (typeof toast === "function") toast("典籍已解锁，65 部全部开放");
-      } catch (e) {
-        err.textContent = e.message;
-        btn.disabled = false; btn.textContent = "解锁全部典籍";
+        if (typeof toast === "function") toast("旧密码解锁成功，建议兑换激活码");
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false; btn.textContent = "用旧密码解锁";
         input.select();
       }
-    };
-    wrap.querySelector("#formal-pw-submit").addEventListener("click", submit);
-    input.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+    });
   }
-
   function openChangePassword() {
     const wrap = dialog(`
       <h2>更换本机授权密码</h2>
@@ -255,28 +404,27 @@ const FORMAL = (() => {
       } catch (e) { err.textContent = e.message; }
     });
   }
-
   const LEGAL = {
     privacy: ["隐私政策", [
       "莫问小馆无账号系统、无开发者服务器，不收集手机号、邮箱与设备标识，不做广告画像。",
       "命盘档案、笔记、收藏、研究项目、报告与设置保存在本机；备份文件由你自行保管与迁移。",
       "AI 研究联网时，你选择发送的内容（问题、所选命盘摘要、典籍证据片段等）会发送到你自填密钥的 AI 服务商与问灵枢；发送范围开关默认不发送姓名与出生地点，可逐项调整。服务商的数据处理以其政策为准。",
       "API 密钥只存本机（安卓经系统 Keystore 加密；网页版经本机不可导出密钥加密），不进安装包、不上传开发者。",
-      "典籍正文与全文索引以 AES-256-GCM 加密随包发行，解锁后仅在本机内存按需解密。",
+      "典籍正文与全文索引以 AES-256-GCM 加密随包发行，激活解锁后仅在本机内存按需解密。应用会联网读取发行方签名的公开配置（公告、版本、撤销名单），不上传个人数据。",
       "权限仅网络与网络状态（安卓版）。删除应用或清除数据即删除本机资料，请先导出备份。"
     ]],
     terms: ["用户协议", [
       "本应用为传统文化学习与命理研究工具，排盘与 AI 分析不构成医疗、法律、投资、婚姻等现实决策依据。",
       "历法计算含近似：节气与朔为分钟级近似，1986–1991 年夏令时未自动处理，交节前后出生请人工复核；格局、旺衰、用神不自动定论，须结合判据判断。",
       "AI 回答区分典籍原文、要义与推断；引用以可点开的原文位置为准，查不到会明说。",
-      "典籍授权为统一密码授权，禁止整库导出与转售；少量引用与个人研究笔记在合理范围内使用。",
+      "典籍授权为一人一码激活授权，禁止整库导出、转售与公开分享激活码；少量引用与个人研究笔记在合理范围内使用。",
       "你对自己输入的命盘资料与导出的备份、报告负责保管；分享前请确认接收人。"
     ]],
     license: ["典籍授权说明", [
-      "65 部典籍采用统一密码授权：一次输入正确密码解锁全部正文、全文检索、原文引用与 AI 典籍研究；未授权可浏览目录、分类与简介，并可使用排盘与个人档案。",
+      "65 部典籍采用签名激活码授权（月卡/年卡/永久卡，一人一码）：激活后解锁全部正文、全文检索、原文引用与 AI 典籍研究；未授权可浏览目录、分类与简介，并可使用排盘与个人档案。4.0 旧发行密码在迁移期并行有效。",
       "正文与索引真加密（AES-256-GCM，密码经 PBKDF2-HMAC-SHA256 600,000 次派生封装数据密钥），包内无明文正文与明文密码。",
-      "诚实边界：离线统一密码能提高访问门槛，但无服务器时不能实现远程撤销、单用户授权管理与绝对防复制；客户端仍可能被专业人员逆向分析。本应用不宣传绝对无法破解。",
-      "本机改密只改变这台设备的解锁密码；清除应用数据后恢复发行密码。忘记密码应用内无法找回。",
+      "诚实边界：签名防伪造与篡改，远程配置可撤销泄露的码；月卡/年卡离线宽限默认 72 小时（可由远程配置调整），超期需联网验证，永久卡不因配置不可用被锁。无服务器时不能绝对防转借与逆向，本应用不宣传绝对无法破解。撤销与到期只锁典籍，不删个人数据。",
+      "换手机或重装后重新输入激活码即可恢复授权；清除应用数据会删除本机授权记录与个人资料，请先备份。激活码丢失请联系发行方凭记账编号处理。",
       "加密不代替版权授权；典籍合法使用权由发行方确认。"
     ]]
   };
@@ -287,12 +435,11 @@ const FORMAL = (() => {
       `<div class="row"><button class="primary" id="formal-legal-close">知道了</button></div>`);
     wrap.querySelector("#formal-legal-close").addEventListener("click", closeDialog);
   }
-
   function openOnboarding() {
     const wrap = dialog(`
       <h2>欢迎来到莫问小馆</h2>
       <p class="legal-p">专业命理研究与传统典籍阅读：65 部典籍、专业排盘、AI 双库在线研究、个人研究档案。</p>
-      <p class="legal-p"><b>第一步</b>：在「典籍」输入统一授权密码解锁全部典籍（密码由发行方私下提供）。未解锁也能先看目录、排盘。</p>
+      <p class="legal-p"><b>第一步</b>：在「典籍」粘贴激活码解锁全部典籍（月卡/年卡/永久卡，由发行方私下提供）。未激活也能先看目录、排盘；旧发行密码迁移期仍可用。</p>
       <p class="legal-p"><b>第二步</b>：在「排盘」输入出生信息或手动四柱；多方案对照与档案都在那里。</p>
       <p class="legal-p"><b>第三步</b>：在「我的」填你自己的 AI 密钥（可选问灵枢），到「研究」联网问命，回答带典籍出处。</p>
       <p class="legal-p">无账号、无云同步，资料保存在本机，记得在「我的」导出备份。普通/专业模式可在「我的」切换。</p>
@@ -302,8 +449,49 @@ const FORMAL = (() => {
     wrap.querySelector("#formal-onboard-done").addEventListener("click", done);
     wrap.querySelector("#formal-onboard-unlock").addEventListener("click", () => { done(); openUnlock(); });
   }
-
-  /* ---------- 注入界面 ---------- */
+  function openAbout() {
+    const conf = licState && licState.config;
+    const wrap = dialog(`
+      <h2>关于莫问小馆</h2>
+      <p class="legal-p">莫问小馆 ${esc(LICENSE.APP_VERSION)} · 传统文化学习与命理研究工具</p>
+      <p class="legal-p">65 部典籍阅读与检索、专业四柱排盘、AI 辅助研究（自填密钥）、个人研究档案。无账号、无云同步，资料保存在本机。</p>
+      <p class="legal-p"><b>4.1 更新</b>：签名激活码一人一码、远程公告与版本管理、72 小时离线宽限、阅读护眼与字号记忆、搜索增强、报告水印落款、防抄混淆。</p>
+      ${conf && conf.changelog ? `<p class="legal-p"><b>最新公告日志</b>：${esc(conf.changelog)}</p>` : ""}
+      <p class="legal-p">免责：排盘与 AI 分析供传统文化学习研究，不构成医疗、法律、投资、婚姻等现实决策依据；历法含分钟级近似，交节前后请人工复核。</p>
+      <div class="row"><button class="primary" id="formal-about-close">知道了</button></div>`);
+    wrap.querySelector("#formal-about-close").addEventListener("click", closeDialog);
+  }
+  function openFeedback() {
+    const text = "莫问小馆反馈\n版本：" + LICENSE.APP_VERSION +
+      "\n设备：（请填写手机型号/系统）\n问题：（请描述卡在哪一步，最好附截图）\n";
+    const wrap = dialog(`
+      <h2>反馈与售后</h2>
+      <p class="hint">复制下面的反馈模板，连同截图发给发行方（卖你激活码的人）。激活、续期、换机迁移也走同一渠道，报上授权编号后四位更快。</p>
+      <textarea id="formal-feedback-text" rows="6" readonly aria-label="反馈模板">${esc(text)}</textarea>
+      <div class="row"><button class="primary" id="formal-feedback-copy">复制反馈模板</button>
+      <button class="ghost" id="formal-feedback-close">关闭</button></div>`);
+    wrap.querySelector("#formal-feedback-copy").addEventListener("click", async () => {
+      const ta = wrap.querySelector("#formal-feedback-text");
+      ta.select();
+      try { await navigator.clipboard.writeText(ta.value); }
+      catch (e) { document.execCommand("copy"); }
+      if (typeof toast === "function") toast("反馈模板已复制");
+    });
+    wrap.querySelector("#formal-feedback-close").addEventListener("click", closeDialog);
+  }
+  async function checkUpdate() {
+    if (typeof toast === "function") toast("正在检查更新…");
+    const ok = await fetchRemoteConfig();
+    const conf = licState && licState.config;
+    if (!ok && !conf) {
+      if (typeof toast === "function") toast("暂时连不上更新服务，稍后再试");
+      return;
+    }
+    renderRemoteBanner();
+    if (conf && conf.latest && LICENSE.cmpVersion(conf.latest, LICENSE.APP_VERSION) > 0) {
+      if (typeof toast === "function") toast("有新版本 " + conf.latest + "，见首页提示");
+    } else if (typeof toast === "function") toast("已是最新版本 " + LICENSE.APP_VERSION);
+  }
   function renderAuthState() {
     const unlocked = isUnlocked();
     const btn = $("#formal-auth-btn");
@@ -313,16 +501,15 @@ const FORMAL = (() => {
     }
     const banner = $("#formal-auth-banner");
     if (banner) banner.innerHTML = unlocked
-      ? `<span>典籍授权已解锁 · 65 部全部开放</span><button class="ghost" id="formal-lock-now">立即锁定</button>`
-      : `<span>典籍未授权：可看目录与简介，解锁后阅读、检索与 AI 查典</span><button class="primary" id="formal-unlock-now">输入授权密码</button>`;
+      ? `<span>${esc(licStatusText())}</span><button class="ghost" id="formal-lock-now">立即锁定</button>`
+      : `<span>${esc(licStatusText())}</span><button class="primary" id="formal-unlock-now">输入激活码</button>`;
     const lockBtn = $("#formal-lock-now");
     if (lockBtn) lockBtn.addEventListener("click", () => lock("典籍已锁定"));
     const unlockBtn = $("#formal-unlock-now");
     if (unlockBtn) unlockBtn.addEventListener("click", () => openUnlock());
     const status = $("#formal-auth-status");
-    if (status) status.textContent = unlocked
-      ? "已解锁：阅读、全文检索、原文引用、AI 典籍研究全部开放。"
-      : "未授权：仅目录、分类与简介可见；正文、索引与引用已加密。";
+    if (status) status.textContent = licStatusText() +
+      (unlocked ? " 阅读、全文检索、原文引用、AI 典籍研究全部开放。" : "");
     document.documentElement.dataset.vault = unlocked ? "unlocked" : "locked";
     document.documentElement.dataset.mode = settings.mode;
   }
@@ -349,7 +536,7 @@ const FORMAL = (() => {
         <h2>典籍授权与模式</h2>
         <p class="hint" id="formal-auth-status" aria-live="polite"></p>
         <div class="row">
-          <button class="primary" id="formal-unlock-btn">解锁典籍</button>
+          <button class="primary" id="formal-unlock-btn">激活 / 解锁典籍</button>
           <button class="ghost" id="formal-lock-btn">主动锁定</button>
           <button class="ghost" id="formal-change-btn">更换本机密码</button>
         </div>
@@ -366,6 +553,9 @@ const FORMAL = (() => {
         <p class="hint">普通模式收起深层研究工具入口；专业模式全开。排盘结果与典籍内容两种模式一致。</p>
         <div class="row">
           <button class="ghost" id="formal-onboard-btn">新手引导</button>
+          <button class="ghost" id="formal-about-btn">关于与更新日志</button>
+          <button class="ghost" id="formal-update-btn">检查更新</button>
+          <button class="ghost" id="formal-feedback-btn">反馈与售后</button>
           <button class="ghost" data-legal="privacy">隐私政策</button>
           <button class="ghost" data-legal="terms">用户协议</button>
           <button class="ghost" data-legal="license">授权说明</button>
@@ -387,15 +577,33 @@ const FORMAL = (() => {
           toast(settings.mode === "pro" ? "已切专业模式" : "已切普通模式");
       });
       card.querySelector("#formal-onboard-btn").addEventListener("click", openOnboarding);
+      card.querySelector("#formal-about-btn").addEventListener("click", openAbout);
+      card.querySelector("#formal-update-btn").addEventListener("click", checkUpdate);
+      card.querySelector("#formal-feedback-btn").addEventListener("click", openFeedback);
       card.querySelectorAll("[data-legal]").forEach(b =>
         b.addEventListener("click", () => openLegal(b.dataset.legal)));
     }
     renderAuthState();
   }
-
   document.addEventListener("DOMContentLoaded", () => {
     inject();
-    initVault().catch(e => {
+    initVault().then(async () => {
+      try {
+        const raw = await sealedLoad();
+        if (raw) licState = JSON.parse(raw);
+      } catch (e) { licState = null; }
+      if (licState && licState.record) {
+        try {
+          if (await applyLicUnlock()) {
+            armAutoLock();
+            if (typeof renderLibrary === "function") renderLibrary();
+          }
+        } catch (e) { /* 记录损坏则保持锁定，不删数据 */ }
+        persistLic();
+      }
+      renderAuthState(); renderRemoteBanner();
+      fetchRemoteConfig();
+    }).catch(e => {
       const s = $("#formal-auth-status");
       if (s) s.textContent = "授权数据加载失败：" + e.message;
       readyResolve(false);
@@ -406,8 +614,8 @@ const FORMAL = (() => {
       navigator.serviceWorker.register("sw.js").catch(() => {});
     }
   });
-
-  return { ready, guard, lock, isUnlocked, openUnlock, settings: () => settings,
+  return { ready, guard, lock, isUnlocked, openUnlock, fetchRemoteConfig,
+           licStatusText, settings: () => settings,
            webSaveSecret, webHasSecret, webClearSecret, webNetPost, renderAuthState };
 })();
 if (typeof window !== "undefined") window.FORMAL = FORMAL;

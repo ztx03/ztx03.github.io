@@ -1,13 +1,5 @@
-/* 莫问小馆备份对齐（阶段四）：APK 备份 <-> 空间版「八字命理书库」备份 JSON 双向转换。
- * 空间版格式据 2026-12-26 实查 exportdata（version 2）：
- * {version, exportedAt, app:"八字命理书库", note, userBooks[], qaHistory[],
- *  analyses[], aiSessions[], aiMessages[], bookmarks[], userNotes[]}
- * 书目 id 两边不同（空间 b01..b66 缺 b58，APK b001..b065），按书名映射；
- * 段落序号两边计数口径不同（空间段落数 vs APK 块数），按比例换算，摘录原文保留。
- * 纯逻辑无 DOM，Node 单测见 tools/backup-test.js。密钥永不进备份。 */
 const BACKUP = (() => {
   "use strict";
-  /* 空间版书目（id/书名/段落数，2026-12-26 getlibrary 实查） */
   const SPACE_BOOKS = [
     ["b01","八字命理学大典_终极笔记版",677],["b02","八字命理·五行精要总典",1392],
     ["b03","八字命理·地支关系总论总典",1310],["b04","八字命理·天干关系总论总典",1196],
@@ -42,7 +34,6 @@ const BACKUP = (() => {
     ["b62","宫位冲击与铁口直断_六冲落宫的人生震荡图",234],
     ["b63","杂气墓库与土行三辨真解",235],["b64","盖头与截脚_单柱干支制衡的两种格局",214]
   ].map(([id, title, paraCount]) => ({id, title, paraCount}));
-
   const normTitle = t => String(t || "").replace(/[_\s·・:：]/g, "");
   const iso = ts => {
     const n = typeof ts === "number" ? ts : Date.parse(ts);
@@ -57,8 +48,63 @@ const BACKUP = (() => {
     try { return JSON.parse(v); } catch (e) { return null; }
   };
   const arr = v => Array.isArray(v) ? v : [];
-
-  /* catalog: APK 目录 [{id,title,blocks}]。返回双向映射与换算工具。 */
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  function sha256Hex(text){
+    const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    const bytes = new TextEncoder().encode(String(text));
+    const bitLen = bytes.length * 8;
+    const total = (((bytes.length + 9 + 63) >> 6) << 6);
+    const buf = new Uint8Array(total);
+    buf.set(bytes); buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 4, bitLen >>> 0);
+    dv.setUint32(total - 8, Math.floor(bitLen / 4294967296));
+    let h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < total; off += 64){
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i++){
+        const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >>> 3);
+        const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let [a,b,c,d,e,f,g,hh] = h;
+      for (let i = 0; i < 64; i++){
+        const t1 = (hh + (rotr(e,6)^rotr(e,11)^rotr(e,25)) + ((e&f)^(~e&g)) + K[i] + w[i]) >>> 0;
+        const t2 = ((rotr(a,2)^rotr(a,13)^rotr(a,22)) + ((a&b)^(a&c)^(b&c))) >>> 0;
+        hh=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+      }
+      h = h.map((v, i) => (v + [a,b,c,d,e,f,g,hh][i]) >>> 0);
+    }
+    return h.map(v => v.toString(16).padStart(8, "0")).join("");
+  }
+  function canonicalJson(v){
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
+    const keys = Object.keys(v).filter(k => v[k] !== undefined).sort();
+    return "{" + keys.map(k => JSON.stringify(k) + ":" + canonicalJson(v[k])).join(",") + "}";
+  }
+  function checksumOf(payload){
+    return {algo: "SHA-256", value: sha256Hex(canonicalJson(payload))};
+  }
+  function verifyChecksum(data){
+    if (!data || data.checksum === undefined) return "absent";
+    const c = data.checksum;
+    if (!isObj(c) || c.algo !== "SHA-256" || !/^[0-9a-f]{64}$/.test(String(c.value || "")))
+      throw new Error("备份校验字段损坏，已取消导入，本机数据未动。");
+    const rest = {...data}; delete rest.checksum;
+    if (sha256Hex(canonicalJson(rest)) !== c.value)
+      throw new Error("备份校验失败（SHA-256 不符）：文件已损坏或被改动，已取消导入，本机数据未动。");
+    return "ok";
+  }
   function bookMaps(catalog){
     const byNorm = new Map();
     arr(catalog).forEach(b => byNorm.set(normTitle(b.title), b));
@@ -69,16 +115,12 @@ const BACKUP = (() => {
     });
     return {spaceToApk, apkToSpace};
   }
-
-  /* ---------- APK 状态 -> 空间版备份 ---------- */
   function toSpaceFormat(state, catalog, opts){
     opts = opts || {};
     const {apkToSpace} = bookMaps(catalog);
     const deepOrder = opts.deepOrder || [];
     const chartFor = opts.chartFor || null;
     const skipped = {books: 0, bookmarks: 0, reports: 0, chats: 0};
-
-    /* userBooks：保留导入过的空间版条目，再用本机当前进度更新对应书 */
     const userBooksMap = new Map();
     arr(state.userBooks).forEach(u => {
       if (u && u.bookId) userBooksMap.set(u.bookId, {...u});
@@ -96,7 +138,6 @@ const BACKUP = (() => {
       } else skipped.books++;
     }
     const userBooks = [...userBooksMap.values()];
-
     const bookmarks = [];
     arr(state.favs).forEach((f, i) => {
       const sb = f && apkToSpace.get(f.bookId);
@@ -110,7 +151,6 @@ const BACKUP = (() => {
         createdAt: iso(f.at || Date.now())
       });
     });
-
     const analyses = [];
     arr(state.reports).forEach(r => {
       if (!r || !Array.isArray(r.pillars) || r.pillars.length !== 4){
@@ -155,7 +195,6 @@ const BACKUP = (() => {
         input: JSON.stringify(input), chart: JSON.stringify(chart),
         report: JSON.stringify(report), createdAt: iso(r.createdAt)});
     });
-
     const aiSessions = [], aiMessages = [];
     arr(state.chats).forEach(c => {
       if (!c || !Array.isArray(c.messages)){ skipped.chats++; return; }
@@ -178,11 +217,9 @@ const BACKUP = (() => {
           createdAt: iso(m.at), updatedAt: iso(m.at)});
       });
     });
-
     const qaHistory = arr(state.qaHistory).length ? arr(state.qaHistory)
       : arr(state.askHist).map((h, i) => ({id: h.at || i + 1,
           question: h.q || "", answer: "", createdAt: iso(h.at)}));
-
     return {data: {
       version: 2, exportedAt: iso(opts.now || Date.now()), app: "八字命理书库",
       note: "本备份含笔记与问答原文，请妥善保管；典籍原文不在备份内（随空间打包）。由莫问小馆导出。",
@@ -190,14 +227,11 @@ const BACKUP = (() => {
       userNotes: arr(state.userNotes)
     }, skipped};
   }
-
   function numericId(id){
     if (typeof id === "number" && isFinite(id)) return Math.trunc(id);
     const m = String(id == null ? "" : id).match(/(\d{6,})/);
     return m ? Number(m[1]) : 0;
   }
-
-  /* ---------- 空间版备份 -> APK 状态补丁（只含文件里有的字段） ---------- */
   function fromSpaceFormat(data, catalog, opts){
     opts = opts || {};
     const {spaceToApk} = bookMaps(catalog);
@@ -205,7 +239,6 @@ const BACKUP = (() => {
     const patch = {}, skipped = {books: 0, bookmarks: 0, reports: 0,
       sessions: 0, messages: 0, duplicateIds: 0};
     const counts = {};
-
     if (Array.isArray(data.userBooks)){
       const kept = [];
       let latest = null;
@@ -213,9 +246,11 @@ const BACKUP = (() => {
         const ab = u && spaceToApk.get(u.bookId);
         if (!ab){ skipped.books++; return; }
         kept.push({...u});
-        const pct = typeof u.progressPct === "number" ? u.progressPct
-          : (u.progressPara && ab.blocks ? u.progressPara : 0);
-        const ratio = Math.min(1, Math.max(0, pct > 1 ? pct / 100 : pct));
+        const sb = SPACE_BOOKS.find(x => x.id === u.bookId);
+        const ratio = Math.min(1, Math.max(0,
+          typeof u.progressPct === "number" ? u.progressPct / 100
+          : (typeof u.progressPara === "number" && sb && sb.paraCount > 0)
+            ? u.progressPara / sb.paraCount : 0));
         if (ratio > 0 && (!latest || tsOf(u.updatedAt) >= tsOf(latest.updatedAt)))
           latest = {bookId: ab.id, ratio,
             block: Math.round(ratio * Math.max(0, ab.blocks - 1)),
@@ -226,7 +261,6 @@ const BACKUP = (() => {
       if (latest) patch.progress = {bookId: latest.bookId,
         block: latest.block, ratio: latest.ratio};
     }
-
     if (Array.isArray(data.bookmarks)){
       const favs = [];
       data.bookmarks.forEach(b => {
@@ -245,7 +279,6 @@ const BACKUP = (() => {
       });
       patch.favs = favs; counts.bookmarks = favs.length;
     }
-
     if (Array.isArray(data.analyses)){
       const reports = [], seen = new Set();
       data.analyses.forEach(a => {
@@ -286,7 +319,6 @@ const BACKUP = (() => {
       });
       patch.reports = reports; counts.reports = reports.length;
     }
-
     if (Array.isArray(data.aiSessions) || Array.isArray(data.aiMessages)){
       const sessions = arr(data.aiSessions), messages = arr(data.aiMessages);
       const bySession = new Map();
@@ -320,11 +352,10 @@ const BACKUP = (() => {
       patch.chats = chats; counts.chats = chats.length;
       counts.messages = chats.reduce((n, c) => n + c.messages.length, 0);
     }
-
     if (Array.isArray(data.qaHistory)){
       patch.qaHistory = data.qaHistory;
       patch.askHist = data.qaHistory.map(q => ({
-        q: q.question || q.q || "", at: tsOf(q.createdAt || q.at),
+        q: (q && (q.question || q.q)) || "", at: tsOf(q && (q.createdAt || q.at)),
         n: 0})).filter(h => h.q);
       counts.qaHistory = data.qaHistory.length;
     }
@@ -334,12 +365,9 @@ const BACKUP = (() => {
     }
     return {patch, counts, skipped};
   }
-
-  /* ---------- APK 完整备份（v3：v2 全部字段 + 3.1 研究数据 research；
-     旧版 app 导入 v3 时白名单忽略 research，旧备份导入 3.1 不动新数据） ---------- */
   function toApkFormat(state, opts){
     opts = opts || {};
-    return {app: "莫问小馆", version: 3, exportedAt: iso(opts.now || Date.now()),
+    const out = {app: "莫问小馆", version: 3, exportedAt: iso(opts.now || Date.now()),
       note: "莫问小馆完整备份，不含密钥；含命盘与问答原文，请妥善保管。",
       favs: arr(state.favs), progress: state.progress || null,
       askHist: arr(state.askHist), lastPillars: state.lastPillars || null,
@@ -350,32 +378,93 @@ const BACKUP = (() => {
       qaHistory: arr(state.qaHistory),
       research: (state.research && typeof state.research === "object") ? state.research : null,
       local4: (state.local4 && typeof state.local4 === "object") ? state.local4 : null};
+    out.checksum = checksumOf(out);
+    return out;
   }
-
-  /* 识别并解析任意一种备份，返回 {kind, patch, counts, skipped, warnings}。
-   * patch 只含文件里实际有的字段，旧备份缺字段不覆盖本机现有数据。 */
+  const APK_ARRAY_FIELDS = ["favs","askHist","reports","chats","userBooks","userNotes","qaHistory"];
+  const APK_OBJECT_FIELDS = ["progress","lastPillars","lastBirth","settings","research","local4"];
+  function validateApkBackup(data){
+    if (data.version !== undefined
+        && (!Number.isInteger(data.version) || data.version < 1))
+      throw new Error("备份版本字段损坏，已取消导入，本机数据未动。");
+    if (data.version > 3)
+      throw new Error("这份备份是 v" + data.version + "，比本应用支持的 v3 新，请先升级应用再导入；本机数据未动。");
+    APK_ARRAY_FIELDS.forEach(f => {
+      if (data[f] !== undefined && data[f] !== null && !Array.isArray(data[f]))
+        throw new Error("备份字段「" + f + "」类型损坏（应为数组），已取消导入，本机数据未动。");
+    });
+    APK_OBJECT_FIELDS.forEach(f => {
+      if (data[f] !== undefined && data[f] !== null && !isObj(data[f]))
+        throw new Error("备份字段「" + f + "」类型损坏（应为对象），已取消导入，本机数据未动。");
+    });
+    if (data.askMode !== undefined && data.askMode !== null
+        && typeof data.askMode !== "string")
+      throw new Error("备份字段「askMode」类型损坏，已取消导入，本机数据未动。");
+    const sub = (obj, arrays, objects, label) => {
+      if (!isObj(obj)) return;
+      arrays.forEach(k => {
+        if (obj[k] !== undefined && obj[k] !== null && !Array.isArray(obj[k]))
+          throw new Error("备份字段「" + label + "." + k + "」类型损坏（应为数组），已取消导入，本机数据未动。");
+      });
+      objects.forEach(k => {
+        if (obj[k] !== undefined && obj[k] !== null && !isObj(obj[k]))
+          throw new Error("备份字段「" + label + "." + k + "」类型损坏（应为对象），已取消导入，本机数据未动。");
+      });
+    };
+    sub(data.research, ["profiles","reports","notes","topics"],
+      ["settings","conclusions"], "research");
+    sub(data.local4, ["projects","basket","termFavs","feedback"],
+      ["settings"], "local4");
+  }
+  function cleanItems(list, field, skipped, warnings){
+    const kept = [];
+    arr(list).forEach(item => {
+      if (!isObj(item)){ skipped[field] = (skipped[field] || 0) + 1; return; }
+      if (field === "chats"){
+        if (item.messages !== undefined && !Array.isArray(item.messages)){
+          skipped[field] = (skipped[field] || 0) + 1; return;
+        }
+        const msgs = arr(item.messages).filter(m => isObj(m));
+        if (msgs.length !== arr(item.messages).length)
+          skipped.messages = (skipped.messages || 0)
+            + (arr(item.messages).length - msgs.length);
+        kept.push({...item, messages: msgs});
+        return;
+      }
+      kept.push(item);
+    });
+    if (skipped[field])
+      warnings.push("有 " + skipped[field] + " 条「" + field + "」记录损坏已跳过，其余照常导入。");
+    return kept;
+  }
   function parseBackup(text, catalog, opts){
     let data;
     try { data = JSON.parse(text); }
     catch (e) { throw new Error("文件不是有效的 JSON 备份"); }
-    if (!data || typeof data !== "object") throw new Error("备份文件内容不对");
+    if (!isObj(data)) throw new Error("备份文件内容不对，本机数据未动。");
+    if (data.encrypted)
+      throw new Error("这是加密备份：先填口令解密再导入，本机数据未动。");
+    const checksumState = verifyChecksum(data);
     const warnings = [];
+    if (checksumState === "absent")
+      warnings.push("旧版备份没有 SHA-256 校验字段，已按字段类型校验后导入；建议导入后重新导出一份带校验的新备份。");
     if (data.app === "莫问小馆" || data.app === "莫问书库"){
-      const patch = {}, counts = {};
+      validateApkBackup(data);
+      const patch = {}, counts = {}, skipped = {};
       const fields = ["favs","progress","askHist","lastPillars","reports",
         "lastBirth","chats","askMode","settings","userBooks","userNotes","qaHistory","research","local4"];
       fields.forEach(f => {
         if (data[f] === undefined || data[f] === null) return;
-        patch[f] = data[f];
+        patch[f] = APK_ARRAY_FIELDS.includes(f)
+          ? cleanItems(data[f], f, skipped, warnings) : data[f];
         counts[f] = f === "research"
           ? ["profiles","reports","notes","topics"].reduce(
               (n, k) => n + (Array.isArray(data[f][k]) ? data[f][k].length : 0), 0)
           : f === "local4"
           ? ["projects","basket","termFavs","feedback"].reduce(
               (n, k) => n + (Array.isArray(data[f][k]) ? data[f][k].length : 0), 0)
-          : Array.isArray(data[f]) ? data[f].length : 1;
+          : Array.isArray(patch[f]) ? patch[f].length : 1;
       });
-      /* 进行中的作答/深断导入后标中断，可续作不重复 */
       arr(patch.chats).forEach(c => arr(c.messages).forEach(m => {
         if (m.status === "pending") m.status = "interrupted";
       }));
@@ -387,21 +476,25 @@ const BACKUP = (() => {
       });
       if (!Object.keys(patch).length) throw new Error("备份里没有可导入的数据");
       return {kind: "apk", version: data.version || 1, patch, counts,
-        skipped: {}, warnings};
+        skipped, warnings, checksum: checksumState,
+        exportedAt: data.exportedAt || null};
     }
     if (data.app === "八字命理书库" || Array.isArray(data.userBooks)
         || Array.isArray(data.analyses) || Array.isArray(data.aiSessions)){
+      if (data.version !== undefined
+          && (!Number.isInteger(data.version) || data.version < 1 || data.version > 2))
+        throw new Error("空间版备份版本不对（v" + data.version + "），已取消导入，本机数据未动。");
       const {patch, counts, skipped} = fromSpaceFormat(data, catalog, opts);
       if (!Object.keys(patch).length) throw new Error("空间版备份里没有可导入的数据");
       warnings.push("段落收藏与阅读进度位置按两边段落口径比例换算，摘录原文保留。");
       return {kind: "space", version: data.version || 2, patch, counts,
-        skipped, warnings};
+        skipped, warnings, checksum: checksumState,
+        exportedAt: data.exportedAt || null};
     }
-    throw new Error("这不是莫问小馆或空间版书库的备份文件");
+    throw new Error("这不是莫问小馆或空间版书库的备份文件，本机数据未动。");
   }
-
   return {SPACE_BOOKS, bookMaps, toSpaceFormat, fromSpaceFormat,
-    toApkFormat, parseBackup};
+    toApkFormat, parseBackup, sha256Hex, canonicalJson, checksumOf, verifyChecksum};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = BACKUP;
 if (typeof window !== "undefined") window.BACKUP = BACKUP;

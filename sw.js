@@ -1,10 +1,9 @@
 "use strict";
-/* 莫问小馆 PWA：应用外壳与典籍密文缓存；明文永不进缓存。 */
-const CACHE = "mowen-xiaoguan-4.0.0-hosted2";
-const CORE = ["./", "./index.html", "./app.css", "./app.js", "./vault.js", "./formal.js",
-  "./paipan.js", "./ai.js", "./backup.js", "./report-export.js", "./research.js",
-  "./local4.js", "./data/catalog.js", "./vault/manifest.json", "./seal.svg",
-  "./manifest.webmanifest"];
+const CACHE = "mowen-xiaoguan-4.1.0-hosted1";
+const CORE = ["./", "./index.html", "./app.css", "./app.js", "./vault.js", "./license.js",
+  "./formal.js", "./paipan.js", "./ai.js", "./backup.js", "./report-export.js",
+  "./research.js", "./local4.js", "./data/catalog.js", "./vault/manifest.json",
+  "./seal.svg", "./manifest.webmanifest", "./build-info.json"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
@@ -16,11 +15,19 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
-  e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
-    if (res.ok && (url.pathname.includes("/vault/") || CORE.some(p => url.pathname.endsWith(p.replace("./", "/"))))) {
-      const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
-    }
+  if (url.pathname.endsWith("/config.json")) return; // 远程配置永不缓存
+  const isVault = url.pathname.includes("/vault/");
+  if (isVault) {
+    e.respondWith(caches.match(e.request).then(hit => hit || fetch(e.request).then(res => {
+      if (res.ok) { const c = res.clone();
+        caches.open(CACHE).then(cache => cache.put(e.request, c)); }
+      return res;
+    })));
+    return;
+  }
+  e.respondWith(fetch(e.request).then(res => {
+    if (res.ok) { const c = res.clone();
+      caches.open(CACHE).then(cache => cache.put(e.request, c)); }
     return res;
-  })));
+  }).catch(() => caches.match(e.request)));
 });

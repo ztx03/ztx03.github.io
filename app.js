@@ -1,11 +1,7 @@
 "use strict";
-/* 莫问小馆 阶段一：书库阅读 / 全文检索 / 典籍检索 / 手动四柱 / 设置收藏备份。
-   纯逻辑函数（检索、查典评分、十神、粘贴识别）可在 Node 中单测。 */
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-
-/* ---------- 纯逻辑 ---------- */
 const STEMS = "甲乙丙丁戊己庚辛壬癸";
 const BRANCHES = "子丑寅卯辰巳午未申酉戌亥";
 const STEM_ELEM = {甲:"木",乙:"木",丙:"火",丁:"火",戊:"土",己:"土",庚:"金",辛:"金",壬:"水",癸:"水"};
@@ -44,7 +40,6 @@ function searchIndex(index, query, limit){
   }
   return out;
 }
-/* 典籍检索：把问题拆成词与二字组，按命中密度给段落打分，返回证据段落 */
 function askEvidence(index, question, limit){
   const raw = (question || "").trim();
   if (!raw) return [];
@@ -84,10 +79,7 @@ function askEvidence(index, question, limit){
 if (typeof module !== "undefined" && module.exports){
   module.exports = {tenGod, validPillar, parsePillarsFromText, searchIndex, askEvidence, STEM_ELEM, BRANCH_ELEM};
 }
-
-/* ---------- 以下为浏览器 UI（Node 单测时跳过） ---------- */
 if (typeof document !== "undefined"){
-
 const bridge = (typeof window !== "undefined" && window.AndroidBridge) ? window.AndroidBridge : null;
 const store = {
   get(k, d){
@@ -115,7 +107,6 @@ function toast(msg){
 const CATALOG = window.CATALOG || [];
 let currentView = "library";
 let reader = null; // {book, rendered, observer}
-
 function applySettings(){
   const theme = store.get("theme", "light");
   document.documentElement.dataset.theme = theme;
@@ -158,8 +149,6 @@ $("#btn-theme").addEventListener("click", () => {
   store.set("theme", store.get("theme", "light") === "light" ? "dark" : "light");
   applySettings(); toast(store.get("theme") === "dark" ? "已切夜间墨绿" : "已切象牙浅色");
 });
-
-/* ---------- 书库 ---------- */
 let curCat = store.get("cat", "全部");
 const FEATURED_IDS = ["b001", "b002", "b014", "b020", "b028", "b036", "b058", "b061"];
 function renderHome(){
@@ -210,12 +199,10 @@ function renderLibrary(){
   $("#book-list").innerHTML = list.map(b =>
     `<button class="book" data-id="${b.id}" aria-label="阅读《${esc(b.title)}》"><span class="spine" aria-hidden="true"></span><span>
       <h3>${esc(b.title)}</h3>
-      <span class="meta">${esc(b.cat)} · ${(b.chars / 10000).toFixed(1)} 万字 · ${b.tables} 张表${markOf(b)}</span>
+      <span class="meta">${esc(b.cat)} · ${(b.chars / 10000).toFixed(1)} 万字 · ${b.tables} 张表${markOf(b)}</span><span class="intro">${esc(b.intro || "")}</span>
     </span></button>`).join("") || `<p class="hint">这一类暂时没有典籍。</p>`;
   $$("#book-list .book").forEach(el => el.addEventListener("click", () => openBook(el.dataset.id, 0)));
 }
-
-/* ---------- 阅读器 ---------- */
 const bookCache = new Map();
 async function loadBook(id){
   if (bookCache.has(id)) return bookCache.get(id);
@@ -339,7 +326,7 @@ function bindFavs(root){
       if (at >= 0){ favs.splice(at, 1); btn.textContent = "☆"; btn.classList.remove("on"); toast("已取消收藏"); }
       else {
         const text = blk.t === "tbl" ? blk.rows.map(r => r.map(c => c.x).join(" ")).join(" ").slice(0, 120) : blk.x.slice(0, 120);
-        favs.unshift({bookId: book.id, title: book.title, block: idx, text, at: Date.now()});
+        favs.unshift({bookId: book.id, title: book.title, block: idx, text});
         btn.textContent = "★"; btn.classList.add("on"); toast("已收藏这一段");
       }
       store.set("favs", favs); renderFavs();
@@ -375,8 +362,6 @@ window.addEventListener("scroll", () => {
     store.set("progress", {bookId: reader.book.id, block, ratio});
   }, 300);
 }, {passive: true});
-
-/* ---------- 检索与典籍检索 ---------- */
 let indexPromise = null;
 function loadIndex(){
   if (!indexPromise){
@@ -402,7 +387,7 @@ function snippet(text, q){
   const start = Math.max(0, pos - 50);
   const seg = text.slice(start, pos + q.length + 90);
   const at = seg.indexOf(q);
-  return (start > 0 ? "…" : "") + esc(seg.slice(0, at)) + "<mark>" + esc(q) + "</mark>" + esc(seg.slice(at + q.length)) + "…";
+  let html = esc(seg); for (const term of String(q).split(/\s+/).filter(Boolean)) html = html.split(esc(term)).join("<mark>" + esc(term) + "</mark>"); return (start > 0 ? "…" : "") + html + "…";
 }
 let searchTimer = null;
 const searchCache = new Map();
@@ -513,12 +498,11 @@ $("#btn-ask").addEventListener("click", async () => {
     bindExcerptButtons("#ask-results", ev);
     bindBasketButtons("#ask-results", ev);
     const hist = store.get("askHist", []);
-    hist.unshift({q, at: Date.now(), n: ev.length});
+    hist.unshift({q, n: ev.length});
     store.set("askHist", hist.slice(0, 50));
   } catch(err){ $("#ask-status").textContent = err.message + "，检查后点「查典」重试。"; }
   btn.disabled = false; btn.textContent = "查典";
 });
-/* ---------- 联网问命：原生 HTTPS 桥 + 多轮对话落库续作 ---------- */
 const AI = window.AI;
 let netSeq = 0;
 const netWaiters = {};
@@ -529,7 +513,7 @@ window.__netCallback = function(id, resultJson){
   try { w(JSON.parse(resultJson)); }
   catch(e){ w({ok: false, status: 0, headers: {}, body: "", error: "响应解析失败", errorKind: "other"}); }
 };
-function netPost(url, headers, bodyObj, secretSlot){
+function netPost(url, headers, bodyObj, secretSlot, timeoutMs){
   return new Promise(resolve => {
     if (!bridge || !bridge.httpsPostJson){
       FORMAL.webNetPost(url, headers, bodyObj, secretSlot).then(resolve);
@@ -544,8 +528,8 @@ function netPost(url, headers, bodyObj, secretSlot){
     const timer = setTimeout(() => {
       if (netWaiters[id]){ delete netWaiters[id];
         resolve({ok: false, status: 0, headers: {}, body: "",
-          error: "等待超时，问题已保存，可重新作答", errorKind: "timeout"}); }
-    }, 135000);
+          error: "等待超时，问题已保存，可重新作答；本地查典与排盘不受影响", errorKind: "timeout"}); }
+    }, timeoutMs || 135000);
     netWaiters[id] = r => { clearTimeout(timer); resolve(r); };
     bridge.httpsPostJson(id, url, JSON.stringify(headers || {}),
       JSON.stringify(bodyObj), secretSlot || "");
@@ -557,16 +541,15 @@ function hasSlot(slot){
   catch(e){ return false; }
 }
 async function lingshuEvidence(question){
-  // 问灵枢 MCP：initialize → initialized → tools/call search_classics。密钥原生解密、域名锁定。
   const baseHeaders = {"MCP-Protocol-Version": "2025-03-26"};
-  const init = await netPost(AI.LINGSHU_URL, baseHeaders, AI.buildMcpInitialize(1), "lingshu");
+  const init = await netPost(AI.LINGSHU_URL, baseHeaders, AI.buildMcpInitialize(1), "lingshu", 45000);
   if (!init.ok) throw new Error(AI.classifyNetError(init).message);
   const session = (init.headers || {})["mcp-session-id"];
   const headers = {...baseHeaders};
   if (session) headers["Mcp-Session-Id"] = session;
-  await netPost(AI.LINGSHU_URL, headers, AI.buildMcpInitialized(), "lingshu");
+  await netPost(AI.LINGSHU_URL, headers, AI.buildMcpInitialized(), "lingshu", 45000);
   const call = await netPost(AI.LINGSHU_URL, headers,
-    AI.buildMcpToolCall(2, "search_classics", {q: question, method: "bazi", page_size: 5}), "lingshu");
+    AI.buildMcpToolCall(2, "search_classics", {q: question, method: "bazi", page_size: 5}), "lingshu", 60000);
   if (!call.ok) throw new Error(AI.classifyNetError(call).message);
   const parsed = AI.parseMcpResponse(call.body);
   if (!parsed.ok) throw new Error(parsed.message);
@@ -578,7 +561,6 @@ function researchMode(){
 }
 async function gatherEvidence(question){
   if (!FORMAL.isUnlocked()) throw new Error("典籍未授权：解锁后 AI 才能引用典籍证据");
-  // 返回 {evidence, lingshuText, note}；灵枢失败降级本库并明说
   const rm = researchMode();
   const mode = rm === "localExternal" ? "dual" : "local";
   let evidence = [], lingshuText = "", note = "";
@@ -757,7 +739,6 @@ async function runAsk(retryAid){
     if (conv.messages.some(m => m.status === "pending")){ toast("上一问还在作答中"); return; }
     aid = "a" + Date.now();
     conv = AI.appendPending(conv, "u" + Date.now(), aid, question, Date.now());
-    /* 草稿不丢：发送成功前保留输入框内容，失败可改可重发 */
   }
   const ctx = researchMode() === "noChart" ? null : chartContextFromSelect();
   if (ctx) conv = {...conv, chartContext: ctx.summary, chartTitle: ctx.title};
@@ -800,11 +781,12 @@ async function runAsk(retryAid){
     if (!res.ok) throw new Error(AI.classifyNetError(res).message);
     const parsed = AI.parseChatResponse(res.status, res.body);
     if (!parsed.ok) throw new Error(parsed.message);
-    const citeCheck = RESEARCH.validateCitations(parsed.text, evidenceRefs(evidence));
+    const citeCheck = RESEARCH.validateCitations(parsed.text, evidenceRefs(evidence),
+      {extraText: lingshuText});
     conv = AI.applyAnswer(conv, aid, parsed.text, evidenceRefs(evidence));
     if (!citeCheck.ok)
-      note = (note ? note + " " : "") + "引用校验提醒：回答中出现未在所给证据中的引用（"
-        + citeCheck.unknownIds.concat(citeCheck.unknownTitles).join("、") + "），请以证据出处卡为准。";
+      note = (note ? note + " " : "") + "引用校验提醒：" + citeCheck.note
+        + "。请以证据出处卡为准，【推断】部分不是典籍原文。";
     if (!evidence.length && !lingshuText)
       note = (note ? note + " " : "") + "本地资料未检索到支持依据，以上为 AI 推断。";
     $("#chat-input").value = "";
@@ -857,8 +839,6 @@ $("#ask-mode").addEventListener("change", e => {
     toast("还没填问灵枢密钥，将只用本库证据（可在「我的」填写）");
 });
 $("#ask-chart").addEventListener("change", renderChat);
-
-/* ---------- 命局分析（出生排盘 / 手动四柱 / 报告） ---------- */
 let currentChart = null; // {kind, title, chart, input}
 function renderChart(kind, title, chart, input){
   currentChart = {kind, title, chart, input};
@@ -966,7 +946,6 @@ function renderChart(kind, title, chart, input){
     ? store.get("reports", []).find(r => r.id === currentChart.reportId) : null;
   if (saved && saved.deep) renderDeep(saved);
 }
-/* ---------- 报告导出三件套（阶段四） ---------- */
 window.__exportCallback = function(ok, message){
   const el = $("#export-status");
   if (el) el.textContent = ok ? "已打开系统保存/分享窗口。" : (message || "导出失败，请重试");
@@ -1030,7 +1009,6 @@ function saveCurrentReport(){
   renderReports(); renderAskChartOptions();
   return report;
 }
-/* ---------- AI 逐章深断：逐节生成、落库、中断可续 ---------- */
 let deepRunning = false;
 function renderDeep(report){
   const area = $("#deep-area");
@@ -1103,8 +1081,12 @@ async function runDeep(){
         if (!res.ok) throw new Error(AI.classifyNetError(res).message);
         const parsed = AI.parseChatResponse(res.status, res.body);
         if (!parsed.ok) throw new Error(parsed.message);
+        const citeCheck = RESEARCH.validateCitations(parsed.text,
+          evidenceRefs(evidence), {extraText: lingshuText});
         report.deep.sections[section.key] = {
-          status: "done", text: parsed.text, evidence: evidenceRefs(evidence), note};
+          status: "done", text: parsed.text, evidence: evidenceRefs(evidence),
+          note: (note ? note + " " : "") + (citeCheck.ok ? ""
+            : "引用校验提醒：" + citeCheck.note + "。请以证据出处为准。")};
       } catch(e){
         report.deep.sections[section.key] = {
           status: "failed", error: e.message + "（已保存进度，可继续深断重试本节）"};
@@ -1222,8 +1204,6 @@ $("#btn-analyze").addEventListener("click", () => {
   renderChart("manual", "命盘", window.PAIPAN.chartFromPillars(pillars), null);
   $("#analysis-result").scrollIntoView({block: "start"});
 });
-
-/* ---------- 我的：设置 / 收藏 / 密钥 / 备份 ---------- */
 $("#set-theme").addEventListener("change", e => { store.set("theme", e.target.value); applySettings(); });
 $("#set-font").addEventListener("change", e => { store.set("font", +e.target.value); applySettings(); toast("阅读字号已更新"); });
 $("#set-paper").addEventListener("change", e => { store.set("paper", e.target.value); applySettings(); toast("纸色已更新"); });
@@ -1249,8 +1229,6 @@ function renderFavs(){
     f.note = note; store.set("favs", list); renderFavs(); toast("批注已保存");
   }));
 }
-/* 桥方法唯一名直调：WebView 桥同名重载只暴露一个、length 不反映
-   参数个数，禁止靠 length 猜（2026-12-26 灵枢保存失败根源）。 */
 function saveSlot(slot, secret){
   if (!bridge || !bridge.saveSecretSlot){ FORMAL.webSaveSecret(slot, secret); return true; }
   try { return !!bridge.saveSecretSlot(slot, secret); }
@@ -1313,7 +1291,6 @@ $("#btn-key-test").addEventListener("click", async () => {
     ? "连接成功，密钥与模型可用。可以去问命了。"
     : "连接失败：" + parsed.message;
 });
-/* 破坏性操作两步确认（与删除报告同一口径），防误触清密钥 */
 function twoStepClear(btn, label, fn){
   if (btn.dataset.confirm !== "1"){
     btn.dataset.confirm = "1"; btn.textContent = "再点一次确认清除";
@@ -1338,7 +1315,6 @@ $("#btn-lingshu-save").addEventListener("click", () => {
 $("#btn-lingshu-clear").addEventListener("click", e => twoStepClear(e.currentTarget, "清除灵枢密钥", () => {
   clearSlot("lingshu"); keyStatus(); toast("灵枢密钥已清除");
 }));
-/* ---------- 备份与空间版搬家（阶段四） ---------- */
 function gatherState(){
   return {
     favs: store.get("favs", []), progress: store.get("progress", null),
@@ -1386,7 +1362,7 @@ $("#btn-backup-export").addEventListener("click", () => {
   if (!FORMAL.guard("导出备份")) return;
   saveBackupFile("莫问小馆备份.json",
     window.BACKUP.toApkFormat(stateForExport()),
-    "完整备份 v3 已导出（不含密钥）。");
+    "完整备份 v3 已导出（不含密钥，含 SHA-256 校验字段）。");
 });
 $("#btn-backup-encrypted").addEventListener("click", async () => {
   if (!FORMAL.guard("导出加密备份")) return;
@@ -1432,7 +1408,9 @@ const COUNT_LABELS = {favs: "段落收藏", bookmarks: "段落收藏", reports: 
   research: "研究数据", "research.profiles": "命盘档案", "research.reports": "研究报告",
   "research.notes": "研究笔记", "research.topics": "专题", local4: "4.0 研究数据",
   "local4.projects": "研究项目", "local4.basket": "引用篮",
-  "local4.termFavs": "术语收藏", "local4.feedback": "反馈草稿"};
+  "local4.termFavs": "术语收藏", "local4.feedback": "反馈草稿",
+  "research.settings": "研究设置", "research.conclusions": "结论记录",
+  "local4.settings": "4.0 设置"};
 $("#backup-import").addEventListener("click", e => { if (!FORMAL.guard("导入备份")) e.preventDefault(); });
 $("#backup-import").addEventListener("change", e => {
   const file = e.target.files[0]; if (!file) return;
@@ -1456,7 +1434,9 @@ $("#backup-import").addEventListener("change", e => {
     const skippedTotal = Object.values(parsed.skipped || {})
       .reduce((a, b) => a + b, 0);
     $("#backup-preview").innerHTML =
-      `<p class="hint">这是${parsed.kind === "space" ? "空间版" : "莫问小馆"}备份，含：${esc(parts.join("、") || "无数据")}。` +
+      `<p class="hint">这是${parsed.kind === "space" ? "空间版" : "莫问小馆"}备份 v${parsed.version}` +
+      `${parsed.exportedAt ? "（导出于 " + esc(String(parsed.exportedAt).slice(0, 10)) + "）" : ""}` +
+      `${parsed.checksum === "ok" ? "，SHA-256 校验通过" : "，无校验字段（旧版备份）"}，含：${esc(parts.join("、") || "无数据")}。` +
       `合计新增 ${preview.add}、冲突 ${preview.conflict}、跳过 ${skippedTotal}。` +
       esc((parsed.warnings || []).join("")) +
       `按所选合并策略导入（默认合并且同 id 保留本机），导入前自动存回滚点。</p>` +
@@ -1572,8 +1552,6 @@ function renderNotes(){
     store.set("userNotes", list); renderNotes(); toast("笔记已删除");
   }));
 }
-
-/* ---------- 3.1 研究工作台 UI：档案/报告/研究库/备份安全 ---------- */
 const arr = v => Array.isArray(v) ? v : [];
 function getProfiles(){ return store.get(RESEARCH.KEYS.profiles, []); }
 function setProfiles(v){ store.set(RESEARCH.KEYS.profiles, v); renderProfiles(); renderWorkbenchHome(); }
@@ -1581,7 +1559,6 @@ function getRReports(){ return store.get(RESEARCH.KEYS.reports, []); }
 function getRNotes(){ return store.get(RESEARCH.KEYS.notes, []); }
 function getTopics(){ return store.get(RESEARCH.KEYS.topics, []); }
 function fmtTime(ts){ return ts ? new Date(ts).toLocaleString("zh-CN", {hour12: false}) : ""; }
-
 function renderWorkbenchHome(){
   const el = $("#workbench-home"); if (!el) return;
   const profiles = getProfiles().filter(p => !p.archived);
@@ -1607,7 +1584,6 @@ function renderWorkbenchHome(){
     else { showView("mine"); setTimeout(() => $("#research-library-card").scrollIntoView({block: "start"}), 60); }
   }));
 }
-
 function saveCurrentToProfile(){
   if (!currentChart){ toast("先排一张命盘"); return; }
   const scheme = RESEARCH.schemeFromChart({name: "方案 " + new Date().toLocaleDateString("zh-CN"),
@@ -1642,7 +1618,6 @@ function makeResearchReportFromCurrent(){
     $("#research-report-card").scrollIntoView({block: "start"}); }, 60);
   toast("研究报告草稿已生成，可编辑各章节");
 }
-
 let editingProfileId = "";
 function renderProfiles(){
   const list = $("#profile-list"); if (!list) return;
@@ -1749,8 +1724,6 @@ function openProfileEditor(id){
     toast("档案已保存");
   });
 }
-
-/* 研究报告 */
 let editingRReportId = "";
 function renderRReports(){
   const list = $("#rreport-list"); if (!list) return;
@@ -1871,6 +1844,7 @@ function openRReport(id){
     } catch(e){ toast(e.message); }
   });
   const exportResearch = format => {
+    if (!FORMAL.guard("导出研究报告")) return;
     const cur = redactedCollect();
     const doc = MW4.researchReportDoc(cur, RESEARCH.REPORT_SECTIONS,
       {exportedAt: new Date().toISOString()});
@@ -1887,8 +1861,6 @@ function openRReport(id){
   $("#rr-export-pdf").addEventListener("click", () => exportResearch("pdf"));
   $("#rr-close").addEventListener("click", () => { $("#rreport-editor").innerHTML = ""; });
 }
-
-/* 个人研究库 */
 function renderTopics(){
   const el = $("#topic-list"); if (!el) return;
   const topics = getTopics();
@@ -2001,9 +1973,6 @@ function bindResearchLibrary(){
   $("#profile-search").addEventListener("input", renderProfiles);
   $("#profile-show-archived").addEventListener("change", renderProfiles);
 }
-
-
-/* ---------- 4.0 联网研究版 UI：无账号无云同步，双库在线为默认 ---------- */
 const MW4 = window.MW4;
 const mw4Timings = {startupMs: null, lastSearchMs: null, lastChartMs: null};
 let mw4Dirty = false, mw4BasketLimit = 50, mw4ProjectLimit = 50;
@@ -2037,7 +2006,6 @@ function diagLog(kind, message, ms){
   store.set(MW4.KEYS.diag, list.slice(0, 200));
 }
 window.addEventListener("error", e => diagLog("error", e.message || "未知错误"));
-
 function renderMw4Home(){
   const el = $("#mw4-home-extra"); if (!el) return;
   const s = mw4Settings();
@@ -2080,8 +2048,6 @@ function renderMw4Home(){
     setTimeout(() => { const t = $("#mw4-project-title"); if (t){ t.scrollIntoView({block: "center"}); t.focus(); } }, 80);
   });
 }
-
-/* 术语卡 + 引用篮（检索页） */
 function renderMw4Search(){
   const el = $("#mw4-search-extra"); if (!el) return;
   const favs = MW4.alive(store.get(MW4.KEYS.termFavs, []));
@@ -2157,8 +2123,9 @@ function renderBasket(){
   const selected = () => $$("#mw4-basket [data-basket-check]:checked").map(c => c.dataset.basketCheck);
   const pickItems = ids => items.filter(x => ids.includes(x.id));
   const needSel = () => { const ids = selected(); if (!ids.length) toast("先勾选引用"); return ids; };
-  $$("#mw4-basket [data-basket-copy]").forEach(b => b.addEventListener("click", () =>
-    copyText(MW4.basketCopyText(pickItems([b.dataset.basketCopy])), "引用已复制")));
+  $$("#mw4-basket [data-basket-copy]").forEach(b => b.addEventListener("click", () => {
+    if (!FORMAL.guard("复制引用")) return;
+    copyText(MW4.basketCopyText(pickItems([b.dataset.basketCopy])), "引用已复制"); }));
   $$("#mw4-basket [data-basket-del]").forEach(b => b.addEventListener("click", () => {
     setBasket(MW4.basketRemove(getBasket(), [b.dataset.basketDel])); toast("已从引用篮移除");
   }));
@@ -2169,6 +2136,7 @@ function renderBasket(){
   const more = $("#mw4-basket-more");
   if (more) more.addEventListener("click", () => { mw4BasketLimit += 50; renderBasket(); });
   $("#mw4-basket-copy-sel").addEventListener("click", () => {
+    if (!FORMAL.guard("批量复制引用")) return;
     const ids = needSel(); if (ids.length) copyText(MW4.basketCopyText(pickItems(ids)), "选中引用已复制");
   });
   $("#mw4-basket-topic-sel").addEventListener("click", () => {
@@ -2232,14 +2200,12 @@ function bindBasketButtons(sel, hits){
     });
   });
 }
-
-/* 时间轴 + 方案对照（命局分析页） */
 function renderMw4Analysis(){
   const el = $("#mw4-analysis-extra"); if (!el) return;
   const profiles = getProfiles().filter(p => !p.locked && arr(p.schemes).length >= 2);
   el.innerHTML = `<div class="card" id="mw4-timeline-card">
     <h2>大运 · 流年 · 流月时间轴</h2>
-    <p class="hint">流年干支以立春换年、流月按五虎遁以节气为月界；节气为分钟级近似，交节前后请复核。流日逐日推演未做，不冒充。</p>
+    <p class="hint">流年干支以立春换年、流月按流年年干五虎遁以节气为月界、流日按日干支逐日顺推；节气为天文近似，交节前后请复核。</p>
     <div class="row"><button class="primary" id="mw4-timeline-go">查看当前命盘时间轴</button></div>
     <div id="mw4-timeline" aria-live="polite"></div></div>
     <div class="card" id="mw4-compare-card"><h2>方案差异对照</h2>
@@ -2263,11 +2229,17 @@ function renderMw4Analysis(){
         <tr><td>年份</td>${tl.liunian.map(x => `<td>${x.year}</td>`).join("")}</tr>
         <tr><td>干支</td>${tl.liunian.map(x => `<td>${esc(x.ganzhi)}</td>`).join("")}</tr></table></div>
        <p class="hint">${esc(tl.liunian[0] ? tl.liunian[0].note : "")}</p>` +
-      (tl.liuyue.length ? `<h3 class="sub-h">流月（年干${esc(tl.liuyueYearStem)} · 五虎遁）</h3>
+      (tl.liuyue.length ? `<h3 class="sub-h">流月（${esc(tl.liuyueYear)} ${esc(tl.liuyueYearGanzhi)}年 · 年干${esc(tl.liuyueYearStem)}五虎遁）</h3>
         <div class="tbl-wrap"><table><tr><td>节气</td>${tl.liuyue.map(x => `<td>${esc(x.jie)}</td>`).join("")}</tr>
         <tr><td>流月</td>${tl.liuyue.map(x => `<td>${esc(x.ganzhi)}</td>`).join("")}</tr></table></div>
         <p class="hint">${esc(tl.liuyue[0].note)}</p>`
-        : `<p class="hint">先排盘确定年干，这里按五虎遁列流月。</p>`) +
+        : ``) +
+      (tl.liuri && tl.liuri.length ? `<h3 class="sub-h">流日（近 ${tl.liuri.length} 日 · 十神对日主）</h3>
+        <div class="tbl-wrap"><table><tr><td>日期</td>${tl.liuri.map(x => `<td>${esc(x.date.slice(5))}</td>`).join("")}</tr>
+        <tr><td>流日</td>${tl.liuri.map(x => `<td>${esc(x.ganzhi)}</td>`).join("")}</tr>
+        <tr><td>十神</td>${tl.liuri.map(x => `<td>${esc(x.tenGod)}</td>`).join("")}</tr></table></div>
+        <p class="hint">${esc(tl.liuriNote)}</p>`
+        : ``) +
       `<p class="hint">${esc(tl.unsupported)}</p>`;
   });
   const cg = $("#mw4-compare-go");
@@ -2283,8 +2255,6 @@ function renderMw4Analysis(){
          <td>${esc(r.a)}</td><td>${esc(r.b)}</td></tr>`).join("")}</table></div>`;
   });
 }
-
-/* AI 预设 + 逐项发送开关（问命页） */
 function renderMw4Ai(){
   const el = $("#mw4-ai-extra"); if (!el) return;
   const s = mw4Settings();
@@ -2337,8 +2307,6 @@ function renderMw4Ai(){
       saveChats([]); store.set("activeChatId", ""); renderChat(); toast("本地对话历史已清理");
     }));
 }
-
-/* 研究项目（我的页） */
 let editingProjectId = "";
 function renderProjects(){
   const el = $("#mw4-project-list"); if (!el) return;
@@ -2374,6 +2342,7 @@ function renderProjects(){
     toast("项目状态已更新");
   });
   bind("#mw4-project-list [data-project-export]", b => {
+    if (!FORMAL.guard("导出研究项目")) return;
     const p = getProjects().find(x => x.id === b.dataset.projectExport);
     if (p) shareOrSaveText(p.title, MW4.projectToText(p), p.title + ".txt");
   });
@@ -2457,8 +2426,6 @@ function openProjectEditor(id){
     toast("引用篮证据已加入本项目");
   });
 }
-
-/* 我的：本地称呼/隐私/诊断/完整性/FAQ/反馈/研究项目/批量导出 */
 function renderMw4Mine(){
   const el = $("#mw4-mine-extra"); if (!el) return;
   const s = mw4Settings();
@@ -2495,7 +2462,7 @@ function renderMw4Mine(){
   </div>
   <div class="card" id="mw4-diag-card"><h2>本地服务状态 · 诊断 · 完整性</h2>
     <ul class="plain-list">${status.map(x => `<li><b>${esc(x.label)}</b>：${esc(x.value)}</li>`).join("")}</ul>
-    <p class="hint">版本 4.0.0 正式版（无账号 · 无云同步 · 典籍统一授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
+    <p class="hint">版本 4.1.0 正式版（无账号 · 无云同步 · 签名激活码授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
       · 最近检索 ${diag.timings.lastSearchMs == null ? "未测" : diag.timings.lastSearchMs + " 毫秒"}
       · 最近排盘 ${diag.timings.lastChartMs == null ? "未测" : diag.timings.lastChartMs + " 毫秒"}
       · 本机数据估算约 ${storage.kb} KB。${esc(storage.note)}</p>
@@ -2544,6 +2511,7 @@ function renderMw4Mine(){
     toast("本地称呼已保存（只存在本机）");
   });
   $("#mw4-export-all").addEventListener("click", () => {
+    if (!FORMAL.guard("导出全部数据")) return;
     const btn = $("#btn-backup-export");
     if (btn) btn.click(); else toast("去下方备份区导出完整备份");
   });
@@ -2603,12 +2571,11 @@ function migrate4(){
     };
     const firstTime = !before[MW4.KEYS.schema];
     if (firstTime)
-      store.set(MW4.KEYS.rollback, {version: 1, at: Date.now(),
+      store.set(MW4.KEYS.rollback, {version: 1,
         note: "4.0 迁移前回滚点（旧键未动）", mw31Settings: store.get("mw31.settings", {})});
     const {state, changed} = MW4.migrate4(before);
     if (changed) Object.entries(state).forEach(([k, v]) => store.set(k, v));
     if (firstTime){
-      /* 联网优先：默认本地+灵枢双库在线研究 */
       const st = store.get("mw31.settings", {});
       st.researchMode = "localExternal";
       store.set("mw31.settings", st);
@@ -2621,9 +2588,6 @@ function migrate4(){
     diagLog("error", "migrate4 " + e.message);
   }
 }
-
-
-/* 迁移：只读旧键、只写 mw31.*，幂等 */
 function migrate31(){
   try {
     const schema = store.get(RESEARCH.KEYS.schema, null);
@@ -2652,9 +2616,6 @@ function migrate31(){
     toast("研究数据迁移未完成，旧功能不受影响：" + e.message);
   }
 }
-
-
-/* ---------- 启动：记住上次页面 ---------- */
 function restoreBirthForm(){
   const b = store.get("lastBirth", null);
   if (!b) return;
@@ -2673,7 +2634,6 @@ function restoreBirthForm(){
 }
 function init(){
   applySettings();
-  // 重开续作：上次未完成的作答/深断标为中断，可重试不重复
   const chats = getChats().map(c => AI.markInterrupted(c));
   if (chats.length) saveChats(chats);
   const reports = store.get("reports", []);
@@ -2698,7 +2658,7 @@ function init(){
   $("#ask-mode").value = store.get("askMode", "local");
   const totalChars = CATALOG.reduce((s, b) => s + b.chars, 0);
   $("#about-text").textContent =
-    `莫问小馆 · 4.0 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，统一密码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
+    `莫问小馆 · 4.1 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，签名激活码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
   const lastPillars = store.get("lastPillars", null);
   if (lastPillars) ["year","month","day","hour"].forEach((k, i) => $("#p-" + k).value = lastPillars[i] || "");
   let last = store.get("lastView", "library");
@@ -2717,3 +2677,5 @@ window.__onBack = function(){
 };
 init();
 }
+
+/* build:mowen-xiaoguan-4.1.0-327a345e7f71 */

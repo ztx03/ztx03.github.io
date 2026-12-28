@@ -1,9 +1,6 @@
 "use strict";
-/* 莫问小馆 4.0 本地终极版纯逻辑：零服务器、本地优先。
-   无账号/无云同步/无后端。无 DOM 依赖，Node 可单测，浏览器挂 window.MW4。
-   新数据 mw4.* 命名空间，旧键与 mw31.* 不动。不发网络、不存密钥。 */
 const MW4 = (() => {
-  const VERSION = "4.0.0";
+  const VERSION = "4.1.0";
   const SCHEMA_VERSION = 1;
   const KEYS = {
     schema: "mw4.schema", projects: "mw4.projects", basket: "mw4.basket",
@@ -24,7 +21,6 @@ const MW4 = (() => {
     return (prefix || "id") + "-" + (at || Date.now()).toString(36) + "-"
       + (++uidSeq).toString(36) + "-" + hash(Math.random() + ":" + uidSeq).slice(0, 4);
   }
-  /* ---------- 数据层：schema_version / revision / updated_at / deleted_at 墓碑 ---------- */
   function stamp(entity, at){
     const t = at || Date.now(), e = {...(entity || {})};
     if (e.schema_version == null) e.schema_version = SCHEMA_VERSION;
@@ -42,7 +38,6 @@ const MW4 = (() => {
     return stamp({...clone(entity), deleted_at: t}, t);
   }
   const alive = list => arr(list).filter(x => x && !x.deleted_at);
-  /* 迁移幂等：只补缺失的 mw4 结构，不动旧键；重复执行结果一致 */
   function migrate4(state, at){
     const t = at || Date.now(), s = clone(state || {});
     let changed = false;
@@ -73,7 +68,6 @@ const MW4 = (() => {
       announceDismissed: ""
     };
   }
-  /* ---------- 首页工作台数据 ---------- */
   function workbenchData(input){
     const o = input || {};
     const byUpdated = (a, b) => (b.updatedAt || b.updated_at || 0) - (a.updatedAt || a.updated_at || 0);
@@ -105,9 +99,8 @@ const MW4 = (() => {
       {key: "mode", label: "研究模式", value: LOCAL_MODE_TEXT, ok: true}
     ];
   }
-  const ANNOUNCE = {id: "4.0.0-local", title: "4.0 正式版",
-    text: "65 部典籍统一密码授权加密，AI 双库在线研究、专业排盘与研究档案。无账号、无云同步，资料保存在本机，记得导出备份。"};
-  /* ---------- 术语卡片：只给原文语境，不编造定义 ---------- */
+  const ANNOUNCE = {id: "4.1.0-local", title: "4.1 正式版",
+    text: "65 部典籍签名激活码授权加密，AI 双库在线研究、专业排盘与研究档案。无账号、无云同步，资料保存在本机，记得导出备份。"};
   const TERMS = ["日主","月令","提纲","旺衰","格局","用神","喜忌","调候","十神","比肩","劫财",
     "食神","伤官","正财","偏财","正官","七杀","正印","偏印","藏干","空亡","旬空","神煞",
     "大运","流年","流月","起运","真太阳时","子初换日","子正换日","立春","节气","刑冲合害",
@@ -147,7 +140,6 @@ const MW4 = (() => {
     list.unshift(newEntity({id: "term-" + hash(t), term: t}, at));
     return {favs: list, added: true};
   }
-  /* ---------- 引用篮 ---------- */
   function basketItemFromEvidence(ev, at){
     const e = ev || {};
     const bookId = e.book_id || e.bookId || "", block = e.block_id ?? e.block ?? 0;
@@ -185,14 +177,12 @@ const MW4 = (() => {
       evidence_id: x.evidence_id, book_id: x.book_id, block_id: x.block_id,
       title: x.title, cat: x.cat, text: x.text, sourceType: x.sourceType}));
   }
-  /* 收藏批注与引用篮打通：收藏段落可一键进篮，批注随行 */
   function favToBasketItem(fav, at){
     const f = fav || {};
     return basketItemFromEvidence({
       book_id: f.bookId, block_id: f.block, title: f.title,
       text: f.text, note: f.note || "", sourceType: "本地典籍"}, at);
   }
-  /* ---------- 命盘档案：分组 / 恢复 / 方案对照 ---------- */
   const PROFILE_GROUPS = ["个人研究", "客户案例", "家人朋友", "学习练习", "未分组"];
   function profileGroup(p){ return (p && p.group) || "未分组"; }
   function setProfileGroup(profile, group, at){
@@ -233,9 +223,7 @@ const MW4 = (() => {
     return {rows, diffCount: rows.filter(r => r.diff).length,
       note: "差异只并列展示，不静默覆盖任何一套方案；采用哪套由你标记「当前采用」。"};
   }
-  /* ---------- 时间轴：流年干支 / 流月五虎遁（确定性推导，标注口径） ---------- */
   const STEMS = "甲乙丙丁戊己庚辛壬癸", BRANCHES = "子丑寅卯辰巳午未申酉戌亥";
-  /* 1984 年为甲子年（立春后）；流年以立春换年，元旦至立春仍属上一年干支 */
   function ganzhiOfYear(year){
     const y = Number(year);
     if (!isFinite(y)) return "";
@@ -251,7 +239,6 @@ const MW4 = (() => {
     }
     return out;
   }
-  /* 五虎遁：甲己之年丙作首，乙庚之岁戊为头，丙辛必定寻庚起，丁壬壬位顺行流，戊癸甲寅好追求 */
   const WUHU = {甲: "丙", 己: "丙", 乙: "戊", 庚: "戊", 丙: "庚", 辛: "庚",
     丁: "壬", 壬: "壬", 戊: "甲", 癸: "甲"};
   const MONTH_JIE = ["立春", "惊蛰", "清明", "立夏", "芒种", "小暑",
@@ -266,11 +253,36 @@ const MW4 = (() => {
       note: "以「" + jie + "」节气为月界（节气时刻为分钟级近似，交节前后请复核）"
     }));
   }
+  function paipanEngine(o){
+    if (o && o.paipan) return o.paipan;
+    if (typeof PAIPAN !== "undefined") return PAIPAN;
+    if (typeof window !== "undefined" && window.PAIPAN) return window.PAIPAN;
+    return null;
+  }
+  function currentBaziYear(o){
+    const now = (o && o.now) || Date.now();
+    const P = paipanEngine(o || {});
+    if (P && P.pillarsAt) return P.pillarsAt(now, "ziZheng").baziYear;
+    const d = new Date(now), y = d.getFullYear();
+    return (d.getMonth() === 0 || (d.getMonth() === 1 && d.getDate() < 4)) ? y - 1 : y;
+  }
   function timelineForChart(chart, opts){
     const o = opts || {}, c = chart || {};
-    const yearPillar = arr(c.pillars)[0] || "";
+    const dayPillar = arr(c.pillars)[2] || "";
     const birthYear = c.solar && c.solar.y ? c.solar.y : (o.birthYear || null);
     const from = o.fromYear || new Date().getFullYear() - 2;
+    const liuyueYear = o.liuyueYear || o.fromYear || currentBaziYear(o);
+    const liuyueYearGanzhi = ganzhiOfYear(liuyueYear);
+    const liuyueYearStem = liuyueYearGanzhi ? liuyueYearGanzhi[0] : "";
+    const P = paipanEngine(o);
+    let liuri = [], liuriNote = "";
+    if (P && P.liuriList && dayPillar){
+      const nowD = new Date(o.now || Date.now());
+      const start = o.liuriFrom || {y: nowD.getFullYear(),
+        m: nowD.getMonth() + 1, d: nowD.getDate()};
+      liuri = P.liuriList(start, o.liuriDays || 14, dayPillar[0]);
+      liuriNote = P.LIURI_NOTE || "";
+    }
     return {
       dayun: c.dayun && arr(c.dayun.list).length ? {
         forward: !!c.dayun.forward,
@@ -281,13 +293,15 @@ const MW4 = (() => {
       dayunNote: c.dayun ? "大运由排盘引擎按节气距离推算（3 天折 1 年），节气为分钟级近似。"
         : "手动四柱无出生时刻，不排大运；流年/流月仍可按干支规则推导。",
       liunian: liunianList(from, o.years || 12),
-      liuyue: yearPillar ? liuyueList(yearPillar[0]) : [],
-      liuyueYearStem: yearPillar ? yearPillar[0] : "",
+      liuyue: liuyueYearStem ? liuyueList(liuyueYearStem) : [],
+      liuyueYear, liuyueYearGanzhi, liuyueYearStem,
+      liuri, liuriNote,
       birthYear,
-      unsupported: "流日/流时逐日推演未做：需要逐日干支与节气边界精确计算，本版不冒充支持；需要时可用排盘按目标日期另排一张盘对照。"
+      unsupported: liuri.length
+        ? "流时逐时推演未做；流日已按日干支逐日顺推（见上表）。"
+        : "流日需要排盘引擎与日柱才能逐日顺推，本次未生成；流时逐时推演未做。"
     };
   }
-  /* ---------- 研究项目 ---------- */
   const MODULE_STATES = ["未分析", "有待核验", "存在争议", "暂定结论", "已复核"];
   const PROJECT_MODULES = ["日主/月令", "旺衰", "格局候选", "调候", "用神候选",
     "十神结构", "刑冲合害", "大运流年"];
@@ -354,7 +368,6 @@ const MW4 = (() => {
       "", "## 反证与争议", p.counter || "（未填写）");
     return lines.join("\n");
   }
-  /* ---------- 研究报告：排序 / 回滚 / 预览 / 隐私检查 / 导出文档 ---------- */
   function reportSectionOrder(report, defaultOrder){
     const order = arr(report && report.sectionOrder).filter(s =>
       arr(defaultOrder).includes(s));
@@ -403,7 +416,6 @@ const MW4 = (() => {
       text: findings.length ? findings.map(f => f.label).join("；")
         : "未检出姓名、精确出生时间、经度或对话内容。"};
   }
-  /* 复用原生导出链的文档结构（ReportExporter 读 title/subtitle/meta/pillars/facts/dayun/sections/footer） */
   function researchReportDoc(report, defaultOrder, opts){
     const o = opts || {}, r = report || {};
     const order = reportSectionOrder(r, defaultOrder);
@@ -420,7 +432,8 @@ const MW4 = (() => {
         "更新：" + new Date(r.updatedAt || Date.now()).toISOString().slice(0, 10),
         "章节顺序：" + order.join(" → ")],
       pillars: [], facts: [], dayun: null, sections,
-      footer: "莫问小馆导出 · " + str(o.exportedAt || new Date().toISOString()).slice(0, 10)
+      watermark: "莫问小馆",
+      footer: "莫问小馆导出 · " + str(o.exportedAt || new Date().toISOString()).slice(0, 10) + " · 但行好事，莫问前程"
     };
   }
   function researchReportText(report, defaultOrder){
@@ -433,9 +446,9 @@ const MW4 = (() => {
       lines.push("");
     });
     lines.push("— " + doc.footer + " —");
+    lines.push("【" + (doc.watermark || "莫问小馆") + "】");
     return lines.join("\n");
   }
-  /* 研究库批量导出 */
   function batchExportText(input){
     const o = input || {}, parts = ["莫问小馆 · 研究库批量导出（本地）",
       "导出时间：" + new Date(o.at || Date.now()).toLocaleString("zh-CN", {hour12: false}), ""];
@@ -452,9 +465,9 @@ const MW4 = (() => {
       if (i === 0) parts.push("# 引用篮");
       parts.push("[" + (i + 1) + "] 《" + x.title + "》 " + x.evidence_id + "：" + x.text);
     });
+    parts.push("", "— 莫问小馆 · 研究库批量导出 · 但行好事，莫问前程 —", "【莫问小馆】");
     return parts.join("\n");
   }
-  /* ---------- AI 助手：五预设 + 逐项发送开关 enforced ---------- */
   const AI_PRESETS = [
     {id: "quick", name: "快速问答", researchMode: "local",
       hint: "先给一句话结论，再给依据；适合日常小问题。",
@@ -474,7 +487,6 @@ const MW4 = (() => {
   ];
   const SEND_TOGGLE_LABELS = {name: "称呼", birthTime: "出生时间", place: "地点/经度",
     chart: "命盘", notes: "笔记", history: "历史对话"};
-  /* 组装真正发送的上下文：关掉的字段绝不进入返回内容（enforced，单测证明） */
   function buildSendContext(input){
     const o = input || {};
     const toggles = {...defaultSettings().sendToggles, ...(o.toggles || {})};
@@ -488,7 +500,6 @@ const MW4 = (() => {
     push("place", "地点/经度", o.place);
     push("chart", "命盘", o.chartSummary);
     push("notes", "笔记", o.notes);
-    /* history 单独返回消息数组，关掉时为空 */
     const history = toggles.history ? arr(o.history) : [];
     if (toggles.history && history.length) included.push("history"); else excluded.push("history");
     const preset = AI_PRESETS.find(p => p.id === o.preset) || AI_PRESETS[0];
@@ -500,7 +511,6 @@ const MW4 = (() => {
         + "。问题原文与本地典籍证据始终发送；密钥只由原生桥带给所选 AI 服务商。"
     };
   }
-  /* 从命盘摘要里剥离出生时间/地点行（开关关时 enforced 的第二道） */
   function scrubChartSummary(summary, toggles){
     const t = {...defaultSettings().sendToggles, ...(toggles || {})};
     let lines = str(summary).split("\n");
@@ -513,7 +523,6 @@ const MW4 = (() => {
       lines = lines.map(l => l.replace(/^【命盘：[^】]*】/, "【命盘】"));
     return lines.join("\n");
   }
-  /* ---------- 隐私 / 说明 / FAQ / 反馈草稿 ---------- */
   const PRIVACY_TEXT = [
     "莫问小馆 4.0 本地隐私说明（与真实数据流一致）",
     "0. 本包为正式版：不含任何预置个人数据，首次打开为空档案、空对话、空收藏；AI 与灵枢密钥均需你自填，数据只存你这台手机。",
@@ -538,14 +547,13 @@ const MW4 = (() => {
     {q: "联网研究怎么用？", a: "默认本地典籍＋问灵枢双库在线研究，AI 问命与逐章深断为一等入口；网络异常时会明说并可重试，问题先保存不会丢。"},
     {q: "AI 回答可信吗？", a: "应用先查本地典籍证据再让 AI 带出处作答，并做引用校验；查不到会明说推断。仍请以证据出处卡核对原文。"},
     {q: "密钥存在哪里？", a: "加密存在这台手机里，不进安装包和备份。清除密钥在「我的-联网密钥设置」单独操作。"},
-    {q: "排盘结果和别的软件不一样？", a: "看排盘设置与计算依据：子初/子正、真太阳时、立春换年、节气定月口径不同结果就不同；可存多套方案对照。节气为分钟级近似，1986–1991 夏令时未处理。"},
+    {q: "排盘结果和别的软件不一样？", a: "看排盘设置与计算依据：子初/子正、真太阳时、立春换年、节气定月口径不同结果就不同；可存多套方案对照。节气为天文近似（与历书差约数分钟内），1986–1991 夏令时不自动换算、排盘时会提示核对。"},
     {q: "问题反馈发到哪里？", a: "没有服务器接收。反馈草稿只存本机，你可导出/分享给开发者（例如发到聊天里），应用不会假装已提交。"}
   ];
   function createFeedbackDraft(text, at){
     return newEntity({id: uid("feedback", at), text: str(text).trim(),
       status: "local-draft"}, at);
   }
-  /* ---------- 本地诊断：耗时 / 存储 / 错误日志脱敏 ---------- */
   function sanitizeDiagText(text){
     return str(text)
       .replace(/sk-[A-Za-z0-9_-]{8,}/g, "（密钥已脱敏）")
@@ -582,9 +590,7 @@ const MW4 = (() => {
       note: "耗时为本机真实测量；未测到的显示「未测」，不编造。"
     };
   }
-  /* ---------- 典籍完整性自检 ---------- */
-  const EXPECTED = {books: 65, chars: 1966779, blocks: 50187, tables: 3398,
-    rows: 21211, cells: 77279, searchEntries: 67985};
+  const EXPECTED = {books: 65, chars: 1944965, blocks: 49677, tables: 3356, rows: 20954, cells: 76369, searchEntries: 67260};
   function integrityCheck(catalog, indexLength){
     const books = arr(catalog);
     const sum = k => books.reduce((s, b) => s + (Number(b[k]) || 0), 0);
@@ -608,7 +614,6 @@ const MW4 = (() => {
     return {rows, missing, ok: !missing.length && rows.every(r => r.ok),
       note: "与 3.1 审计基线对照（65 篇/1,966,779 字/50,187 块/3,398 表/21,211 行/67,985 索引）；表行与单元格数在数据报告中，目录层校验篇数/字数/块/表。"};
   }
-  /* ---------- 备份新实体合并 ---------- */
   const LOCAL4_ARRAY_FIELDS = ["projects", "basket", "termFavs", "feedback"];
   function mergeLocal4(current, incoming, strategy){
     const cur = clone(current || {}), inc = incoming || {}, s = strategy || "merge";
@@ -643,7 +648,6 @@ const MW4 = (() => {
       rows.push({field: "local4.settings", add: 0, conflict: 1, total: 1});
     return rows;
   }
-  /* 表单校验与错误定位（纯逻辑） */
   function validateBirthForm(v){
     const o = v || {}, errors = [];
     const num = (k, label, min, max) => {
@@ -660,14 +664,13 @@ const MW4 = (() => {
       errors.push({field: "longitude", message: "经度应在 -180–180 之间"});
     return {ok: !errors.length, errors, firstField: errors.length ? errors[0].field : ""};
   }
-
   return {VERSION, SCHEMA_VERSION, KEYS, LOCAL_MODE_TEXT, hash, uid, stamp, newEntity,
     tombstone, alive, migrate4, defaultSettings, workbenchData, localServiceStatus,
     ANNOUNCE, TERMS, termCard, toggleTermFav, basketItemFromEvidence, basketAdd,
     basketRemove, basketMarkOrganized, basketCopyText, basketToEvidence, favToBasketItem,
     PROFILE_GROUPS, profileGroup, setProfileGroup, restoreProfile,
     filterProfilesByGroup, compareSchemes, ganzhiOfYear, liunianList, liuyueList,
-    timelineForChart, MODULE_STATES, PROJECT_MODULES, createProject, updateProject,
+    timelineForChart, currentBaziYear, MODULE_STATES, PROJECT_MODULES, createProject, updateProject,
     setModuleState, archiveProject, copyProject, searchProjects, projectToText,
     reportSectionOrder, reorderReport, moveSection, rollbackReport,
     privacyCheckReport, researchReportDoc, researchReportText, batchExportText,

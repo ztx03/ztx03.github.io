@@ -1,7 +1,4 @@
 "use strict";
-/* 莫问小馆 3.1 研究工作台纯逻辑：命盘档案/多方案、工作台指标、证据检索、
-   AI 模式与引用校验、备份合并/加密、研究报告、个人研究库、迁移回滚。
-   无 DOM 依赖，Node 可单测，浏览器挂 window.RESEARCH。不发网络、不存密钥。 */
 const RESEARCH = (() => {
   const ENGINE_VERSION = "paipan-3.0-compat";
   const SCHEMA_VERSION = 1;
@@ -26,8 +23,50 @@ const RESEARCH = (() => {
   }
   const tagsOf = v => arr(v).map(x => str(x).trim()).filter(Boolean)
     .filter((x, i, a) => a.indexOf(x) === i).slice(0, 20);
-
-  /* ---------- 规则档案与透明化 ---------- */
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  function sha256Hex(text){
+    const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+      0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+      0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+      0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+      0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+      0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+      0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+      0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+    const bytes = new TextEncoder().encode(String(text));
+    const bitLen = bytes.length * 8;
+    const total = (((bytes.length + 9 + 63) >> 6) << 6);
+    const buf = new Uint8Array(total);
+    buf.set(bytes); buf[bytes.length] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 4, bitLen >>> 0);
+    dv.setUint32(total - 8, Math.floor(bitLen / 4294967296));
+    let h = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < total; off += 64){
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+      for (let i = 16; i < 64; i++){
+        const s0 = rotr(w[i-15],7) ^ rotr(w[i-15],18) ^ (w[i-15] >>> 3);
+        const s1 = rotr(w[i-2],17) ^ rotr(w[i-2],19) ^ (w[i-2] >>> 10);
+        w[i] = (w[i-16] + s0 + w[i-7] + s1) >>> 0;
+      }
+      let [a,b,c,d,e,f,g,hh] = h;
+      for (let i = 0; i < 64; i++){
+        const t1 = (hh + (rotr(e,6)^rotr(e,11)^rotr(e,25)) + ((e&f)^(~e&g)) + K[i] + w[i]) >>> 0;
+        const t2 = ((rotr(a,2)^rotr(a,13)^rotr(a,22)) + ((a&b)^(a&c)^(b&c))) >>> 0;
+        hh=g; g=f; f=e; e=(d+t1)>>>0; d=c; c=b; b=a; a=(t1+t2)>>>0;
+      }
+      h = h.map((v, i) => (v + [a,b,c,d,e,f,g,hh][i]) >>> 0);
+    }
+    return h.map(v => v.toString(16).padStart(8, "0")).join("");
+  }
+  function canonicalJson(v){
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(canonicalJson).join(",") + "]";
+    const keys = Object.keys(v).filter(k => v[k] !== undefined).sort();
+    return "{" + keys.map(k => JSON.stringify(k) + ":" + canonicalJson(v[k])).join(",") + "}";
+  }
   function ruleProfileId(input){
     const i = input || {};
     return "rule-" + (i.ziSchool === "ziZheng" ? "ziZheng" : "ziChu")
@@ -59,8 +98,6 @@ const RESEARCH = (() => {
       warnings.push("出生年份在 1986–1991 夏令时实行期，本应用未自动处理夏令时，请核对出生钟表时刻。");
     return {lines, warnings, ruleProfileId: ruleProfileId(i), engineVersion: ENGINE_VERSION};
   }
-
-  /* ---------- 命盘档案中心 ---------- */
   function schemeFromChart(opts){
     const o = opts || {}, at = o.at || Date.now();
     return {
@@ -143,7 +180,6 @@ const RESEARCH = (() => {
     p.currentSchemeId = schemeId; p.updatedAt = at || Date.now();
     return p;
   }
-  /* 从旧 reports/lastBirth 非破坏迁移：确定性 id，重复执行不重复建 */
   function migrateFromLegacy(legacy, existing, at){
     const t = at || Date.now();
     const out = arr(existing).map(clone);
@@ -173,8 +209,6 @@ const RESEARCH = (() => {
     }
     return {profiles: out, created};
   }
-
-  /* ---------- 研究工作台指标（只给判据，不冒充自动定论） ---------- */
   const ELEM = ["木", "火", "土", "金", "水"];
   const GEN = {木: "火", 火: "土", 土: "金", 金: "水", 水: "木"};
   const CTRL = {木: "土", 土: "水", 水: "火", 火: "金", 金: "木"};
@@ -259,8 +293,6 @@ const RESEARCH = (() => {
       roots, tenGods, patternCandidates, yongCandidates, modules,
       disclaimer: "格局/旺衰/用神自动判断未做：以上为指标与候选判据，结论须研究者结合典籍证据手动确认。"};
   }
-
-  /* ---------- 证据检索 ---------- */
   const SYNONYMS = {
     "旺衰": ["强弱", "身旺", "身弱"], "用神": ["喜用", "喜忌", "取用"],
     "格局": ["成格", "破格", "立格"], "调候": ["寒暖", "燥湿", "气候"],
@@ -326,22 +358,38 @@ const RESEARCH = (() => {
     else out.sort((a, b) => b.score - a.score || a.book - b.book || a.block - b.block);
     return {parsed, results: out.slice(0, limit), total: out.length};
   }
-  function validateCitations(text, evidence){
-    const t = str(text), ev = arr(evidence);
+  function validateCitations(text, evidence, opts){
+    const t = str(text), ev = arr(evidence), o = opts || {};
+    const extra = str(o.extraText || "");
+    const norm = s => str(s).replace(/[\s，。；：、,.!?！？「」『』“”"'《》()（）·—-]/g, "");
+    const corpus = norm(ev.map(e => str(e && e.text)).join("\n") + "\n" + extra);
     const knownIds = new Set(ev.map(e => e.evidence_id || evidenceId(e.book_id || "", e.block_id)));
     const citedIds = [...t.matchAll(/ev:b\d{3}:\d+/g)].map(m => m[0]);
-    const unknownIds = citedIds.filter(id => !knownIds.has(id));
+    const unknownIds = citedIds.filter(id => !knownIds.has(id) && !extra.includes(id));
     const knownTitles = new Set(ev.map(e => e.title).filter(Boolean));
     const citedTitles = [...t.matchAll(/《([^》]{2,40})》/g)].map(m => m[1]);
-    const unknownTitles = citedTitles.filter(x => knownTitles.size && !knownTitles.has(x)
-      && ![...knownTitles].some(k => k.includes(x) || x.includes(k)));
+    const unknownTitles = citedTitles.filter(x => !knownTitles.has(x)
+      && ![...knownTitles].some(k => k.includes(x) || x.includes(k))
+      && !extra.includes("《" + x + "》") && !extra.includes(x));
+    const quotes = [...t.matchAll(/[「『“]([^」』”]{6,200})[」』”]/g)].map(m => m[1]);
+    const unverifiedQuotes = quotes.filter(q => !corpus.includes(norm(q)));
+    const pages = [...t.matchAll(/第\s*\d+\s*页/g)].map(m => m[0].replace(/\s/g, ""));
+    const unverifiedPages = pages.filter(p => !extra.replace(/\s/g, "").includes(p)
+      && !ev.some(e => str(e && e.text).replace(/\s/g, "").includes(p)));
+    const hasEvidence = ev.length > 0 || !!extra.trim();
+    const problems = [];
+    if (unknownIds.length) problems.push("证据编号不在所给证据中：" + unknownIds.join("、"));
+    if (unknownTitles.length) problems.push("书名无出处：" + unknownTitles.map(x => "《" + x + "》").join("、"));
+    if (unverifiedQuotes.length) problems.push("引文在证据原文中查不到（疑似编造或改写）：" +
+      unverifiedQuotes.map(q => "「" + q.slice(0, 30) + "」").join("、"));
+    if (unverifiedPages.length) problems.push("页码无出处：" + unverifiedPages.join("、"));
     return {citedIds, unknownIds, citedTitles, unknownTitles,
-      ok: !unknownIds.length && !unknownTitles.length,
-      hasEvidence: ev.length > 0,
-      note: ev.length ? "" : "本地资料未检索到支持依据"};
+      quotes, unverifiedQuotes, unverifiedPages,
+      ok: !problems.length,
+      hasEvidence,
+      note: hasEvidence ? problems.join("；")
+        : "本地资料未检索到支持依据" + (problems.length ? "；" + problems.join("；") : "")};
   }
-
-  /* ---------- AI 研究助手 ---------- */
   const RESEARCH_MODES = [
     {id: "local", name: "只基于本地典籍", external: false, chart: true},
     {id: "localExternal", name: "本地典籍＋外部资料（灵枢）", external: true, chart: true},
@@ -377,14 +425,13 @@ const RESEARCH = (() => {
   function researchPromptRules(){
     return [
       "回答按此结构组织（可合并小节但不得缺项）：问题界定 / 命盘事实 / 采用规则 / 典籍证据 / 观点冲突 / 推理摘要 / 结论 / 局限与待核查。",
-      "区分排盘事实、规则推导、典籍观点、AI 推断；引用须带《书名》与证据编号（如 ev:b001:12），只能引所给证据。",
-      "没有证据支撑时明说「本地资料未检索到支持依据」，不得编造引文、出处、页码。",
+      "结果分层标注：排盘算出的事实标【计算】，典籍原文标【原文】并带《书名》与证据编号（如 ev:b001:12），你的判断标【推断】；三层不得混写，推断不得冒充原文或计算结果。",
+      "引文必须逐字复制所给证据原文，不得改写、缩写或凭记忆补写后加引号冒充原文；只能引所给证据里出现过的书名、编号与原文。",
+      "没有证据支撑时明说「本地资料未检索到支持依据，以下为推断」，不得编造引文、出处、页码；查不到就说查不到。",
       "格局、旺衰、用神存在流派分歧时列不同判据与冲突，不伪装成确定事实，不单指标定论。",
       "敏感主题（疾病、寿命、婚姻、投资、法律）不恐吓式断言，不作确定性预测，必要时提醒咨询专业人士。"
     ].join("\n");
   }
-
-  /* ---------- 备份合并 / 加密 / 回滚 / 分级清除 ---------- */
   const ARRAY_FIELDS = ["favs", "reports", "chats", "userNotes", "userBooks", "qaHistory", "askHist"];
   const idOf = (field, item) => {
     if (!item || typeof item !== "object") return "";
@@ -392,41 +439,57 @@ const RESEARCH = (() => {
     if (field === "favs") return item.bookId + ":" + item.block;
     return hash(JSON.stringify(item));
   };
+  function previewRowsFor(rows, field, incoming, existing){
+    const ids = new Set(arr(existing).map(x => idOf(field, x)));
+    const seen = new Set();
+    let add = 0, conflict = 0, skip = 0;
+    arr(incoming).forEach(x => {
+      const id = idOf(field, x);
+      if (seen.has(id)){ skip++; return; }
+      seen.add(id);
+      if (ids.has(id)) conflict++; else add++;
+    });
+    rows.push({field, add, overwrite: conflict, conflict, skip,
+      total: arr(incoming).length});
+  }
+  function previewScalarRow(rows, field, incoming, existing){
+    if (incoming === undefined || incoming === null) return;
+    const same = JSON.stringify(incoming) === JSON.stringify(existing ?? null);
+    rows.push({field, add: existing == null ? 1 : 0,
+      overwrite: existing == null || same ? 0 : 1,
+      conflict: existing == null || same ? 0 : 1, skip: 0, total: 1});
+  }
   function previewImport(current, patch){
     const cur = current || {}, p = patch || {};
     const rows = [];
     Object.keys(p).forEach(field => {
-      if (field === "local4"){
-        const r = p.local4 || {};
-        ["projects", "basket", "termFavs", "feedback"].forEach(k => {
-          const incoming = arr(r[k]), existing = arr(cur.local4 && cur.local4[k]);
-          const ids = new Set(existing.map(x => idOf(k, x)));
-          const add = incoming.filter(x => !ids.has(idOf(k, x))).length;
-          rows.push({field: "local4." + k, add, overwrite: incoming.length - add,
-            conflict: incoming.length - add, skip: 0, total: incoming.length});
+      if (field === "local4" || field === "research"){
+        const r = isObj(p[field]) ? p[field] : {};
+        const curSub = isObj(cur[field]) ? cur[field] : {};
+        const arrays = field === "local4"
+          ? ["projects", "basket", "termFavs", "feedback"]
+          : ["profiles", "reports", "notes", "topics"];
+        arrays.forEach(k => {
+          if (Array.isArray(r[k]))
+            previewRowsFor(rows, field + "." + k, r[k], curSub[k]);
         });
+        previewScalarRow(rows, field + ".settings", r.settings, curSub.settings);
+        if (field === "research" && isObj(r.conclusions)){
+          const curC = isObj(curSub.conclusions) ? curSub.conclusions : {};
+          const keys = Object.keys(r.conclusions);
+          const add = keys.filter(k => !(k in curC)).length;
+          rows.push({field: "research.conclusions", add,
+            overwrite: 0, conflict: keys.length - add, skip: 0,
+            total: keys.length});
+        }
         return;
       }
-      if (field === "research"){
-        const r = p.research || {};
-        ["profiles", "reports", "notes", "topics"].forEach(k => {
-          const incoming = arr(r[k]), existing = arr(cur.research && cur.research[k]);
-          const ids = new Set(existing.map(x => idOf(k, x)));
-          const add = incoming.filter(x => !ids.has(idOf(k, x))).length;
-          rows.push({field: "research." + k, add, overwrite: incoming.length - add,
-            conflict: incoming.length - add, skip: 0, total: incoming.length});
-        });
-        return;
-      }
-      if (ARRAY_FIELDS.includes(field) && Array.isArray(p[field])){
-        const existing = arr(cur[field]), ids = new Set(existing.map(x => idOf(field, x)));
-        const add = p[field].filter(x => !ids.has(idOf(field, x))).length;
-        rows.push({field, add, overwrite: p[field].length - add,
-          conflict: p[field].length - add, skip: 0, total: p[field].length});
+      if (ARRAY_FIELDS.includes(field)){
+        if (Array.isArray(p[field])) previewRowsFor(rows, field, p[field], cur[field]);
+        else rows.push({field, add: 0, overwrite: 0, conflict: 0,
+          skip: 1, total: 0});
       } else {
-        rows.push({field, add: cur[field] == null ? 1 : 0,
-          overwrite: cur[field] == null ? 0 : 1, conflict: cur[field] == null ? 0 : 1,
-          skip: 0, total: 1});
+        previewScalarRow(rows, field, p[field], cur[field]);
       }
     });
     const sum = k => rows.reduce((s, r) => s + r[k], 0);
@@ -435,13 +498,19 @@ const RESEARCH = (() => {
   }
   function mergeArray(existing, incoming, field, strategy){
     const cur = arr(existing).map(clone), inc = arr(incoming).map(clone);
-    if (strategy === "replace") return inc;
+    if (strategy === "replace"){
+      const seen = new Set(), out = [];
+      inc.forEach(x => {
+        const id = idOf(field, x);
+        if (!seen.has(id)){ seen.add(id); out.push(x); }
+      });
+      return out;
+    }
     const byId = new Map(cur.map(x => [idOf(field, x), x]));
     inc.forEach(x => {
       const id = idOf(field, x);
       if (!byId.has(id)) byId.set(id, x);
       else if (strategy === "overwrite") byId.set(id, x);
-      /* merge/skipExisting：同 id 保留本机，不静默覆盖 */
     });
     return [...byId.values()];
   }
@@ -449,32 +518,30 @@ const RESEARCH = (() => {
     const s = strategy || "merge";
     const out = clone(current || {});
     Object.entries(patch || {}).forEach(([field, value]) => {
-      if (field === "local4"){
-        const cur4 = out.local4 || {};
-        const next4 = {...cur4};
-        ["projects", "basket", "termFavs", "feedback"].forEach(k => {
-          if (value && Array.isArray(value[k]))
-            next4[k] = mergeArray(cur4[k], value[k], k, s);
-        });
-        if (value && value.settings && (s === "replace" || s === "overwrite" || !cur4.settings))
-          next4.settings = clone(value.settings);
-        out.local4 = next4;
-      } else if (field === "research"){
-        const cur = out.research || {};
+      if (field === "local4" || field === "research"){
+        if (!isObj(value)) return;
+        const cur = isObj(out[field]) ? out[field] : {};
         const next = {...cur};
-        ["profiles", "reports", "notes", "topics"].forEach(k => {
-          if (value && Array.isArray(value[k]))
+        const arrays = field === "local4"
+          ? ["projects", "basket", "termFavs", "feedback"]
+          : ["profiles", "reports", "notes", "topics"];
+        arrays.forEach(k => {
+          if (Array.isArray(value[k]))
             next[k] = mergeArray(cur[k], value[k], k, s);
         });
-        if (value && value.settings && s !== "skipExisting") next.settings = clone(value.settings);
-        if (value && value.conclusions && s === "replace") next.conclusions = clone(value.conclusions);
-        else if (value && value.conclusions)
-          next.conclusions = {...(cur.conclusions || {}),
-            ...Object.fromEntries(Object.entries(value.conclusions)
-              .filter(([k]) => !(cur.conclusions || {})[k]))};
-        out.research = next;
-      } else if (ARRAY_FIELDS.includes(field) && Array.isArray(value)){
-        out[field] = mergeArray(out[field], value, field, s);
+        if (isObj(value.settings)
+            && (s === "replace" || s === "overwrite" || !cur.settings))
+          next.settings = clone(value.settings);
+        if (field === "research" && isObj(value.conclusions)){
+          if (s === "replace") next.conclusions = clone(value.conclusions);
+          else if (s !== "skipExisting")
+            next.conclusions = {...(cur.conclusions || {}),
+              ...Object.fromEntries(Object.entries(value.conclusions)
+                .filter(([k]) => !(cur.conclusions || {})[k]))};
+        }
+        out[field] = next;
+      } else if (ARRAY_FIELDS.includes(field)){
+        if (Array.isArray(value)) out[field] = mergeArray(out[field], value, field, s);
       } else if (s === "replace" || s === "overwrite" || out[field] == null){
         out[field] = clone(value);
       }
@@ -513,23 +580,51 @@ const RESEARCH = (() => {
     const key = await deriveKey(password, salt, iterations);
     const plain = new TextEncoder().encode(JSON.stringify(data));
     const cipher = await crypto.subtle.encrypt({name: "AES-GCM", iv}, key, plain);
+    const cryptoMeta = {kdf: "PBKDF2-SHA256", iterations, salt: b64(salt),
+      cipher: "AES-256-GCM", iv: b64(iv)};
+    const dataB64 = b64(cipher);
+    const checksum = {algo: "SHA-256", value: sha256Hex(canonicalJson(
+      {app: "莫问小馆", encrypted: true, version: 3, crypto: cryptoMeta, data: dataB64}))};
     return {app: "莫问小馆", encrypted: true, version: 3, vault: "excluded",
       exportedAt: new Date(o.at || Date.now()).toISOString(),
-      crypto: {kdf: "PBKDF2-SHA256", iterations, salt: b64(salt),
-        cipher: "AES-256-GCM", iv: b64(iv)},
+      crypto: cryptoMeta,
       note: "加密备份：口令丢失无法恢复；不含任何 API 密钥。",
-      data: b64(cipher)};
+      data: dataB64, checksum};
   }
   async function decryptBackup(envelope, password){
     if (!envelope || !envelope.encrypted) throw new Error("这不是加密备份文件");
     const c = envelope.crypto || {};
+    if (!Number.isInteger(c.iterations) || c.iterations < 10000 || c.iterations > 2000000
+        || typeof c.salt !== "string" || typeof c.iv !== "string"
+        || typeof envelope.data !== "string" || !envelope.data)
+      throw new Error("加密备份参数损坏，已取消导入，本机数据未动。");
+    let salt, iv, cipherBytes;
     try {
-      const key = await deriveKey(password, unb64(c.salt), c.iterations);
+      salt = unb64(c.salt); iv = unb64(c.iv); cipherBytes = unb64(envelope.data);
+    } catch (e){
+      throw new Error("加密备份内容损坏（编码不对），已取消导入，本机数据未动。");
+    }
+    if (salt.length < 8 || iv.length < 8 || cipherBytes.length < 16)
+      throw new Error("加密备份内容损坏（长度不对），已取消导入，本机数据未动。");
+    let checksumState = "absent";
+    if (envelope.checksum !== undefined){
+      const cs = envelope.checksum;
+      const expect = sha256Hex(canonicalJson(
+        {app: envelope.app, encrypted: true, version: envelope.version,
+         crypto: c, data: envelope.data}));
+      if (!isObj(cs) || cs.algo !== "SHA-256" || cs.value !== expect)
+        throw new Error("备份校验失败（SHA-256 不符）：文件已损坏或被改动，不是口令问题；已取消导入，本机数据未动。");
+      checksumState = "ok";
+    }
+    try {
+      const key = await deriveKey(password, salt, c.iterations);
       const plain = await crypto.subtle.decrypt(
-        {name: "AES-GCM", iv: unb64(c.iv)}, key, unb64(envelope.data));
+        {name: "AES-GCM", iv}, key, cipherBytes);
       return JSON.parse(new TextDecoder().decode(plain));
     } catch (e){
-      throw new Error("解密失败：口令不对或文件已损坏，本机数据未动。");
+      throw new Error(checksumState === "ok"
+        ? "解密失败：文件校验通过，是口令不对；本机数据未动，核对口令再试。"
+        : "解密失败：口令不对或文件已损坏，本机数据未动。");
     }
   }
   function makeRollback(state, at){
@@ -545,8 +640,6 @@ const RESEARCH = (() => {
         KEYS.profiles, KEYS.reports, KEYS.notes, KEYS.topics, KEYS.conclusions,
         "mw4.projects", "mw4.basket", "mw4.termFavs", "mw4.feedback", "mw4.diag"]}
   };
-
-  /* ---------- 研究报告 ---------- */
   const REPORT_SECTIONS = ["基本资料", "排盘参数", "命盘结构", "研究问题",
     "证据摘录", "分析", "反证与争议", "结论", "参考来源"];
   function createResearchReport(opts){
@@ -616,11 +709,11 @@ const RESEARCH = (() => {
       lines.push("## 脚注");
       r.evidence.forEach((e, i) => lines.push(
         `[${i + 1}] 《${e.title}》 ${e.evidence_id}：${e.text}`));
+      lines.push("");
     }
+    lines.push("— 莫问小馆 · 研究报告导出 · 但行好事，莫问前程 —");
     return lines.join("\n");
   }
-
-  /* ---------- 个人研究库 ---------- */
   const PRESET_TOPICS = ["旺衰判断研究", "调候法案例", "格局争议汇编"];
   function createTopic(name, at){
     const t = at || Date.now();
@@ -691,8 +784,6 @@ const RESEARCH = (() => {
       (n.source ? `来源：《${n.source.title || ""}》 ${n.source.evidence_id || ""}\n` : "") +
       `\n${n.body}\n`).join("\n---\n");
   }
-
-  /* ---------- 排盘差异对照 ---------- */
   function diffDeep(a, b, path, out){
     const p = path || "", acc = out || [];
     if (JSON.stringify(a) === JSON.stringify(b)) return acc;
@@ -704,7 +795,6 @@ const RESEARCH = (() => {
     acc.push({path: p, before: a, after: b});
     return acc;
   }
-
   return {ENGINE_VERSION, SCHEMA_VERSION, KEYS, hash, uid, tagsOf,
     ruleProfileId, describeRules, schemeFromChart, createProfile, publicProfile,
     searchProfiles, copyProfile, addScheme, setCurrentScheme, migrateFromLegacy,
@@ -713,7 +803,7 @@ const RESEARCH = (() => {
     previewImport, mergeState, encryptBackup, decryptBackup, makeRollback, CLEAR_SCOPES,
     REPORT_SECTIONS, createResearchReport, updateReportSection, redactReport, reportToText,
     PRESET_TOPICS, createTopic, createNote, markdownToHtml, searchNotes,
-    excerptRef, addRefToTopic, notesToText, diffDeep};
+    excerptRef, addRefToTopic, notesToText, diffDeep, sha256Hex, canonicalJson};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = RESEARCH;
 if (typeof window !== "undefined") window.RESEARCH = RESEARCH;

@@ -1,12 +1,7 @@
-/* 莫问小馆报告导出（阶段四）：把命盘报告+AI深断组装成结构化文档，
- * 同一份文档渲染图片/PDF（原生）与纯文本，保证三件套内容一致。
- * 纯逻辑无 DOM，Node 单测见 tools/export-test.js。 */
 const REPORT_EXPORT = (() => {
   "use strict";
   const arr = v => Array.isArray(v) ? v : [];
   const str = v => v == null ? "" : String(v);
-
-  /* opts: {report, chart, deepOrder:[{key,title}], metaLines:[], exportedAt} */
   function buildDoc(opts){
     const report = opts.report || {};
     const chart = opts.chart || {};
@@ -20,7 +15,8 @@ const REPORT_EXPORT = (() => {
       facts: [],
       dayun: null,
       sections: [],
-      footer: "莫问小馆导出 · " + str(opts.exportedAt || "").slice(0, 10)
+      watermark: "莫问小馆",
+      footer: "莫问小馆导出 · " + str(opts.exportedAt || "").slice(0, 10) + " · 但行好事，莫问前程"
     };
     if (report.createdAt)
       doc.meta.push("报告保存于 " + str(report.createdAt).slice(0, 10));
@@ -39,7 +35,6 @@ const REPORT_EXPORT = (() => {
     if (!doc.pillars.length)
       pillars.forEach((p, i) => doc.pillars.push(
         {label: labels[i] || "", ganzhi: p, tenGod: "", nayin: "", hidden: ""}));
-
     if (chart.wuxingSurface)
       doc.facts.push({label: "五行表面",
         text: Object.entries(chart.wuxingSurface)
@@ -57,7 +52,6 @@ const REPORT_EXPORT = (() => {
         s.name + "·" + s.at + (s.basis ? "（" + s.basis + "）" : "")).join("；")});
     arr(chart.warnings).forEach(w =>
       doc.facts.push({label: "提示", text: str(w)}));
-
     if (chart.dayun && arr(chart.dayun.list).length){
       const dy = chart.dayun;
       doc.dayun = {
@@ -68,8 +62,6 @@ const REPORT_EXPORT = (() => {
           x.ageFrom + "–" + x.ageTo + "岁", x.yearFrom + "年起"])
       };
     }
-
-    /* 空间版导入报告的结构化断语（structure/conclusion）排在深断前 */
     const sr = report.spaceReport || {};
     const structureLabels = {pattern: "格局", strength: "旺衰",
       usefulGod: "用神", climate: "调候", diseaseMedicine: "病药",
@@ -84,7 +76,6 @@ const REPORT_EXPORT = (() => {
     }
     if (sr.conclusion)
       doc.sections.push({heading: "结论", body: str(sr.conclusion), evidence: []});
-
     const deep = report.deep && report.deep.sections ? report.deep.sections : {};
     const order = arr(opts.deepOrder);
     const keys = order.length ? order.map(s => s.key) : Object.keys(deep);
@@ -107,7 +98,6 @@ const REPORT_EXPORT = (() => {
           text: c.excerpt || c.text || ""}))});
     return doc;
   }
-
   function docToText(doc){
     const lines = [];
     lines.push(doc.title);
@@ -139,15 +129,14 @@ const REPORT_EXPORT = (() => {
       lines.push("");
     });
     lines.push("— " + doc.footer + " —");
+    lines.push("【" + (doc.watermark || "莫问小馆") + "】");
     return lines.join("\n");
   }
-
   function safeFilename(title, ext){
     const base = str(title).replace(/[\\/:*?"<>|·\s]+/g, "-")
       .replace(/^-+|-+$/g, "").slice(0, 40) || "莫问小馆报告";
     return base + "." + ext;
   }
-
   return {buildDoc, docToText, safeFilename};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = REPORT_EXPORT;

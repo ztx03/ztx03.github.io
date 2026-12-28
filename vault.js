@@ -1,8 +1,4 @@
 "use strict";
-/* 莫问小馆典籍授权库：AES-256-GCM 认证加密 + PBKDF2-HMAC-SHA256 派生。
-   数据密钥（DEK）随机生成，密码派生密钥（KEK）封装 DEK；每份典籍/索引
-   独立随机 nonce、AAD 绑定资源 id。包内只有密文与封装参数，无明文密码、
-   无固定密钥。浏览器与 Node(WebCrypto) 共用。 */
 const VAULT = (() => {
   const subtle = (globalThis.crypto && globalThis.crypto.subtle) || null;
   const enc = new TextEncoder(), dec = new TextDecoder();
@@ -18,7 +14,6 @@ const VAULT = (() => {
     return bytes;
   };
   const rand = n => globalThis.crypto.getRandomValues(new Uint8Array(n));
-
   async function deriveKek(password, salt, iterations) {
     const base = await subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
     return subtle.deriveKey(
@@ -37,18 +32,19 @@ const VAULT = (() => {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
     return await new Response(stream).text();
   }
-
-  /* 构建期：用密码封装 DEK，生成 manifest（不含密码） */
-  async function createManifest(password, iterations) {
-    const dekRaw = rand(32);
+  async function createManifest(password, iterations, fixedDekRaw) {
+    const dekRaw = fixedDekRaw ? new Uint8Array(fixedDekRaw) : rand(32);
     const salt = rand(16), nonce = rand(12);
     const kek = await deriveKek(password, salt, iterations);
     const wrapped = await subtle.encrypt(
       { name: "AES-GCM", iv: nonce, additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
       kek, dekRaw);
+    const fp = await subtle.digest("SHA-256", dekRaw);
     return {
       manifest: {
-        format: "mowen-xiaoguan-vault", version: 1,
+        dekFingerprint: Array.from(new Uint8Array(fp).subarray(0, 8))
+          .map(x => x.toString(16).padStart(2, "0")).join(""),
+        format: "mowen-xiaoguan-vault", version: 2, appVersion: "4.1.0",
         kdf: { name: "PBKDF2", hash: "SHA-256", iterations, salt: b64(salt) },
         wrap: { alg: "AES-256-GCM", nonce: b64(nonce), data: b64(wrapped) },
         cipher: { alg: "AES-256-GCM", compression: "gzip" }
@@ -59,7 +55,6 @@ const VAULT = (() => {
   async function importDek(dekRaw) {
     return subtle.importKey("raw", dekRaw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   }
-  /* 构建期：加密一份资源，返回二进制（nonce 12B 前缀 + 密文含 GCM tag） */
   async function encryptResource(dek, id, text) {
     const nonce = rand(12);
     const plain = await gzip(text);
@@ -70,8 +65,6 @@ const VAULT = (() => {
     out.set(nonce, 0); out.set(new Uint8Array(ct), 12);
     return out;
   }
-
-  /* 运行期状态 */
   let dek = null, manifest = null, fetchBytes = null, storage = null;
   const OVERRIDE_KEY = "mw.xiaoguan.vaultManifest";
   function init(opts) {
@@ -80,7 +73,11 @@ const VAULT = (() => {
     storage = opts.storage || null;
     try {
       const raw = storage && storage.getItem(OVERRIDE_KEY);
-      if (raw) { const m = JSON.parse(raw); if (m && m.format === manifest.format) manifest = m; }
+      if (raw) { const m = JSON.parse(raw);
+        if (m && m.format === manifest.format && m.version === manifest.version &&
+            m.dekFingerprint && m.dekFingerprint === manifest.dekFingerprint) manifest = m;
+        else if (storage) storage.removeItem(OVERRIDE_KEY);
+      }
     } catch (e) { /* 覆盖损坏则回退发行 manifest */ }
   }
   function isUnlocked() { return !!dek; }
@@ -102,6 +99,11 @@ const VAULT = (() => {
     return true;
   }
   function lock() { dek = null; }
+  async function unlockWithDek(dekRaw) {
+    if (!manifest) throw new Error("授权数据未就绪");
+    dek = await importDek(new Uint8Array(dekRaw));
+    return true;
+  }
   async function decryptResource(id, path) {
     if (!dek) {
       const err = new Error("典籍未授权：输入统一授权密码解锁后可阅读与检索");
@@ -120,8 +122,6 @@ const VAULT = (() => {
     }
     return gunzip(new Uint8Array(plain), manifest.cipher.compression === "gzip");
   }
-  /* 改密：验证原密码后以新密码重新封装同一 DEK；先写临时键校验再替换，
-     任一步失败保留原 manifest（回滚）。仅本机生效，不改变发行密码。 */
   async function changePassword(oldPassword, newPassword) {
     if (!storage) throw new Error("当前环境不支持本机改密");
     if (!newPassword || newPassword.length < 8) throw new Error("新密码至少 8 位");
@@ -149,7 +149,6 @@ const VAULT = (() => {
     const prevRaw = storage.getItem(OVERRIDE_KEY);
     try {
       storage.setItem(OVERRIDE_KEY + ".tmp", JSON.stringify(next));
-      // 回读校验：新密码必须能解开新封装
       const check = JSON.parse(storage.getItem(OVERRIDE_KEY + ".tmp"));
       const kekCheck = await deriveKek(newPassword, unb64(check.kdf.salt), check.kdf.iterations);
       await subtle.decrypt(
@@ -173,7 +172,7 @@ const VAULT = (() => {
   function resetLocalPassword() {
     if (storage) storage.removeItem(OVERRIDE_KEY);
   }
-  return { createManifest, importDek, encryptResource, init, isUnlocked, unlock, lock,
+  return { createManifest, importDek, encryptResource, init, isUnlocked, unlock, lock, unlockWithDek,
            decryptResource, changePassword, resetLocalPassword,
            _b64: b64, _unb64: unb64 };
 })();
