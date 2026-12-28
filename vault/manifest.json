@@ -1,19 +1,9 @@
 {
  "dekFingerprint": "452bedb3701aac66",
  "format": "mowen-xiaoguan-vault",
- "version": 2,
- "appVersion": "4.1.0",
- "kdf": {
-  "name": "PBKDF2",
-  "hash": "SHA-256",
-  "iterations": 600000,
-  "salt": "eXwpDybrXXnoMlP/OQwKzg=="
- },
- "wrap": {
-  "alg": "AES-256-GCM",
-  "nonce": "BwQHshmiOT1AxgaL",
-  "data": "xlvzWfabHqhK1KY6EtDlmxoIeMCfU36u9aqnb2U+NDmYFKBH9YFsbPXuxmipg2om"
- },
+ "version": 3,
+ "appVersion": "4.1.1",
+ "auth": "signed-license-only",
  "cipher": {
   "alg": "AES-256-GCM",
   "compression": "gzip"
