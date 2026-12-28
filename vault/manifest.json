@@ -1,21 +1,32 @@
 {
+ "dekFingerprint": "452bedb3701aac66",
  "format": "mowen-xiaoguan-vault",
- "version": 1,
+ "version": 2,
+ "appVersion": "4.1.0",
  "kdf": {
   "name": "PBKDF2",
   "hash": "SHA-256",
   "iterations": 600000,
-  "salt": "CK9iRhbRx1cQUc9o3WNhUw=="
+  "salt": "eXwpDybrXXnoMlP/OQwKzg=="
  },
  "wrap": {
   "alg": "AES-256-GCM",
-  "nonce": "FwmRl8YPusN5i5GR",
-  "data": "TgM51blRK9r/CT5r+hdvPvAShRNMFk/N13G96KfqfeufXTUuA33mcFhvoO6+sTuo"
+  "nonce": "BwQHshmiOT1AxgaL",
+  "data": "xlvzWfabHqhK1KY6EtDlmxoIeMCfU36u9aqnb2U+NDmYFKBH9YFsbPXuxmipg2om"
  },
  "cipher": {
   "alg": "AES-256-GCM",
   "compression": "gzip"
  },
  "books": 65,
- "indexEntries": 67260
+ "indexEntries": 67260,
+ "stats": {
+  "books": 65,
+  "chars": 1944965,
+  "blocks": 49677,
+  "tables": 3356,
+  "rows": 20954,
+  "cells": 76369,
+  "indexEntries": 67260
+ }
 }
