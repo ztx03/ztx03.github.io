@@ -130,7 +130,6 @@ const FORMAL = (() => {
   const LIC_KEY = "mw.xiaoguan.license";
   let licState = null; // {code, record, lastOnline, maxSeen, config}
   let licEval = { state: "none" };
-  let legacyUnlocked = false;
   const nowSec = () => Math.floor(Date.now() / 1000);
   async function sealedSave(text) {
     const bridge = window.AndroidBridge;
@@ -161,10 +160,12 @@ const FORMAL = (() => {
     if (licState) await sealedSave(JSON.stringify(licState));
   }
   function planName(plan) {
-    return { month: "月卡", year: "年卡", permanent: "永久卡" }[plan] || plan;
+    return { trial: "24小时试用", week: "周卡", month: "月卡", year: "年卡", permanent: "永久卡" }[plan] || plan;
   }
   function fmtDate(ts) {
-    return ts ? new Date(ts * 1000).toLocaleDateString("zh-CN") : "永久";
+    return ts ? new Date(ts * 1000).toLocaleString("zh-CN",
+      { year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", hour12: false }) : "永久";
   }
   function evalLic() {
     if (!licState || !licState.record) { licEval = { state: "none" }; return licEval; }
@@ -179,14 +180,20 @@ const FORMAL = (() => {
     if (!LIC_OK.includes(ev.state)) return false;
     const r = await LICENSE.verifyCode(licState.code);
     await VAULT.unlockWithDek(r.dekRaw);
-    legacyUnlocked = false;
     return true;
   }
   async function activateWithCode(code) {
     const r = await LICENSE.verifyCode(code);
     const prev = licState;
+    const history = (prev && prev.history) || {};
+    const activatedAt = history[r.id] ? history[r.id].activatedAt : nowSec();
+    const exp = r.durationSec != null
+      ? (r.durationSec ? activatedAt + r.durationSec : 0) : r.exp;
+    history[r.id] = { activatedAt, exp, plan: r.plan };
     licState = { code: String(code).trim(),
-      record: { id: r.id, plan: r.plan, iat: r.iat, exp: r.exp, policy: r.policy },
+      record: { id: r.id, plan: r.plan, iat: r.iat, exp, policy: r.policy,
+        activatedAt, durationSec: r.durationSec },
+      history,
       lastOnline: nowSec(), maxSeen: nowSec(),
       config: prev ? prev.config : null };
     const ev = evalLic();
@@ -194,9 +201,8 @@ const FORMAL = (() => {
     if (ev.state === "revoked") { licState = prev; throw new Error("该激活码已被撤销，请联系发行方"); }
     await persistLic();
     await VAULT.unlockWithDek(r.dekRaw);
-    legacyUnlocked = false;
     fetchRemoteConfig();
-    return r;
+    return { ...r, exp, activatedAt };
   }
   async function fetchRemoteConfig() {
     try {
@@ -218,7 +224,7 @@ const FORMAL = (() => {
       else { licState.config = conf; licState.lastOnline = nowSec(); }
       await persistLic();
       const ev = evalLic();
-      if (isUnlocked() && !legacyUnlocked && !LIC_OK.includes(ev.state))
+      if (isUnlocked() && !LIC_OK.includes(ev.state))
         lock(ev.state === "revoked" ? "激活码已被撤销，典籍已锁定，个人数据保留"
           : ev.state === "expired" ? "授权已到期，典籍已锁定，个人数据保留"
           : "需要联网重新验证授权，典籍已锁定");
@@ -250,8 +256,6 @@ const FORMAL = (() => {
         '" target="_blank" rel="noopener">获取更新</a>' : "");
   }
   function licStatusText() {
-    if (legacyUnlocked)
-      return "旧发行密码解锁中（迁移期）：功能完整，建议联系发行方兑换激活码，未来版本将逐步停用统一密码。";
     if (!licState || !licState.record)
       return "未激活：可看目录、分类与简介，激活后阅读、检索与 AI 查典。";
     const r = licState.record, ev = licEval;
@@ -274,7 +278,7 @@ const FORMAL = (() => {
     return false;
   }
   function lock(reason) {
-    VAULT.lock(); legacyUnlocked = false;
+    VAULT.lock();
     clearTimeout(lockTimer);
     if (typeof window.__formalClearPlaintext === "function") window.__formalClearPlaintext();
     ["#reader-body", "#search-results", "#ask-results", "#toc"].forEach(sel => {
@@ -329,16 +333,7 @@ const FORMAL = (() => {
         <button class="ghost" id="formal-code-cancel">先看目录</button>
       </div>
       ${conf && conf.plansText ? `<p class="hint">${esc(conf.plansText)}</p>` : ""}
-      <details class="formal-legacy">
-        <summary>已有旧发行密码？迁移期仍可解锁</summary>
-        <p class="hint">4.0 时期的统一发行密码在 4.1 迁移期继续有效，升级不会锁死；建议随后联系发行方兑换一人一码的激活码。</p>
-        <label class="setting">旧发行密码
-          <span class="pw-row"><input id="formal-pw" type="password" autocomplete="current-password"
-            placeholder="输入旧发行密码…" aria-label="旧发行密码">
-          <button type="button" class="ghost" id="formal-pw-toggle" aria-label="显示或隐藏密码">显示</button></span>
-        </label>
-        <div class="row"><button class="ghost" id="formal-pw-submit">用旧密码解锁</button></div>
-      </details>`);
+      <p class="hint">套餐：24 小时免费试用 / 周卡 / 月卡 / 年卡 / 永久卡，时长从激活时刻起算。旧发行密码已停用。</p>`);
     const err = wrap.querySelector("#formal-code-error");
     wrap.querySelector("#formal-code-cancel").addEventListener("click", closeDialog);
     wrap.querySelector("#formal-code-submit").addEventListener("click", async e => {
@@ -356,52 +351,6 @@ const FORMAL = (() => {
         err.textContent = ex.message;
         btn.disabled = false; btn.textContent = "激活并解锁";
       }
-    });
-    const input = wrap.querySelector("#formal-pw");
-    wrap.querySelector("#formal-pw-toggle").addEventListener("click", e => {
-      input.type = input.type === "password" ? "text" : "password";
-      e.currentTarget.textContent = input.type === "password" ? "显示" : "隐藏";
-    });
-    wrap.querySelector("#formal-pw-submit").addEventListener("click", async e => {
-      const btn = e.currentTarget;
-      if (!input.value) { err.textContent = "先输入旧发行密码。"; return; }
-      btn.disabled = true; btn.textContent = "验证中…"; err.textContent = "";
-      try {
-        await ready;
-        await VAULT.unlock(input.value);
-        input.value = ""; legacyUnlocked = true;
-        closeDialog(); armAutoLock(); renderAuthState();
-        if (typeof renderLibrary === "function") renderLibrary();
-        if (typeof toast === "function") toast("旧密码解锁成功，建议兑换激活码");
-      } catch (ex) {
-        err.textContent = ex.message;
-        btn.disabled = false; btn.textContent = "用旧密码解锁";
-        input.select();
-      }
-    });
-  }
-  function openChangePassword() {
-    const wrap = dialog(`
-      <h2>更换本机授权密码</h2>
-      <p class="hint">验证原密码后重新封装典籍密钥，仅本机生效，不改变发行密码；失败自动回滚。清除应用数据后恢复为发行密码。</p>
-      <label class="setting">原授权密码<input id="formal-old-pw" type="password" autocomplete="current-password"></label>
-      <label class="setting">新密码（至少 8 位）<input id="formal-new-pw" type="password" autocomplete="new-password"></label>
-      <label class="setting">确认新密码<input id="formal-new-pw2" type="password" autocomplete="new-password"></label>
-      <div class="error" id="formal-change-error" aria-live="polite"></div>
-      <div class="row"><button class="primary" id="formal-change-submit">确认更换</button>
-      <button class="ghost" id="formal-change-cancel">取消</button></div>`);
-    wrap.querySelector("#formal-change-cancel").addEventListener("click", closeDialog);
-    wrap.querySelector("#formal-change-submit").addEventListener("click", async () => {
-      const err = wrap.querySelector("#formal-change-error");
-      const oldPw = wrap.querySelector("#formal-old-pw").value;
-      const newPw = wrap.querySelector("#formal-new-pw").value;
-      const newPw2 = wrap.querySelector("#formal-new-pw2").value;
-      if (newPw !== newPw2) { err.textContent = "两次新密码不一致。"; return; }
-      try {
-        await VAULT.changePassword(oldPw, newPw);
-        closeDialog(); armAutoLock(); renderAuthState();
-        if (typeof toast === "function") toast("本机授权密码已更换，典籍保持解锁");
-      } catch (e) { err.textContent = e.message; }
     });
   }
   const LEGAL = {
@@ -421,9 +370,9 @@ const FORMAL = (() => {
       "你对自己输入的命盘资料与导出的备份、报告负责保管；分享前请确认接收人。"
     ]],
     license: ["典籍授权说明", [
-      "65 部典籍采用签名激活码授权（月卡/年卡/永久卡，一人一码）：激活后解锁全部正文、全文检索、原文引用与 AI 典籍研究；未授权可浏览目录、分类与简介，并可使用排盘与个人档案。4.0 旧发行密码在迁移期并行有效。",
-      "正文与索引真加密（AES-256-GCM，密码经 PBKDF2-HMAC-SHA256 600,000 次派生封装数据密钥），包内无明文正文与明文密码。",
-      "诚实边界：签名防伪造与篡改，远程配置可撤销泄露的码；月卡/年卡离线宽限默认 72 小时（可由远程配置调整），超期需联网验证，永久卡不因配置不可用被锁。无服务器时不能绝对防转借与逆向，本应用不宣传绝对无法破解。撤销与到期只锁典籍，不删个人数据。",
+      "65 部典籍采用签名激活码授权（24 小时免费试用/周卡/月卡/年卡/永久卡，一人一码，时长从激活时刻起算）：激活后解锁全部正文、全文检索、原文引用与 AI 典籍研究；未授权可浏览目录、分类与简介，并可使用排盘与个人档案。4.0 旧统一发行密码已于 4.1.1 全部停用。",
+      "正文与索引真加密（AES-256-GCM），数据密钥只经签名激活码封装交付，包内无明文正文与任何密码。",
+      "诚实边界：签名防伪造与篡改，远程配置可撤销泄露的码；试用/周卡/月卡/年卡离线宽限默认 72 小时（可由远程配置调整），超期需联网验证，永久卡不因配置不可用被锁。同一码在另一台设备首次激活会重新起算时长，无服务器时不能绝对防转借与逆向，本应用不宣传绝对无法破解。撤销与到期只锁典籍，不删个人数据。",
       "换手机或重装后重新输入激活码即可恢复授权；清除应用数据会删除本机授权记录与个人资料，请先备份。激活码丢失请联系发行方凭记账编号处理。",
       "加密不代替版权授权；典籍合法使用权由发行方确认。"
     ]]
@@ -439,7 +388,7 @@ const FORMAL = (() => {
     const wrap = dialog(`
       <h2>欢迎来到莫问小馆</h2>
       <p class="legal-p">专业命理研究与传统典籍阅读：65 部典籍、专业排盘、AI 双库在线研究、个人研究档案。</p>
-      <p class="legal-p"><b>第一步</b>：在「典籍」粘贴激活码解锁全部典籍（月卡/年卡/永久卡，由发行方私下提供）。未激活也能先看目录、排盘；旧发行密码迁移期仍可用。</p>
+      <p class="legal-p"><b>第一步</b>：在「典籍」粘贴激活码解锁全部典籍（24 小时免费试用/周卡/月卡/年卡/永久卡，由发行方私下提供，时长从激活起算）。未激活也能先看目录、排盘；旧发行密码已停用。</p>
       <p class="legal-p"><b>第二步</b>：在「排盘」输入出生信息或手动四柱；多方案对照与档案都在那里。</p>
       <p class="legal-p"><b>第三步</b>：在「我的」填你自己的 AI 密钥（可选问灵枢），到「研究」联网问命，回答带典籍出处。</p>
       <p class="legal-p">无账号、无云同步，资料保存在本机，记得在「我的」导出备份。普通/专业模式可在「我的」切换。</p>
@@ -455,7 +404,7 @@ const FORMAL = (() => {
       <h2>关于莫问小馆</h2>
       <p class="legal-p">莫问小馆 ${esc(LICENSE.APP_VERSION)} · 传统文化学习与命理研究工具</p>
       <p class="legal-p">65 部典籍阅读与检索、专业四柱排盘、AI 辅助研究（自填密钥）、个人研究档案。无账号、无云同步，资料保存在本机。</p>
-      <p class="legal-p"><b>4.1 更新</b>：签名激活码一人一码、远程公告与版本管理、72 小时离线宽限、阅读护眼与字号记忆、搜索增强、报告水印落款、防抄混淆。</p>
+      <p class="legal-p"><b>4.1.1 更新</b>：旧发行密码全部停用；套餐定版 24 小时免费试用/周卡/月卡/年卡/永久卡，时长从激活起算；签名激活码一人一码、远程公告与版本管理、72 小时离线宽限。</p>
       ${conf && conf.changelog ? `<p class="legal-p"><b>最新公告日志</b>：${esc(conf.changelog)}</p>` : ""}
       <p class="legal-p">免责：排盘与 AI 分析供传统文化学习研究，不构成医疗、法律、投资、婚姻等现实决策依据；历法含分钟级近似，交节前后请人工复核。</p>
       <div class="row"><button class="primary" id="formal-about-close">知道了</button></div>`);
@@ -538,7 +487,6 @@ const FORMAL = (() => {
         <div class="row">
           <button class="primary" id="formal-unlock-btn">激活 / 解锁典籍</button>
           <button class="ghost" id="formal-lock-btn">主动锁定</button>
-          <button class="ghost" id="formal-change-btn">更换本机密码</button>
         </div>
         <label class="setting">无操作自动锁定
           <select id="formal-autolock">
@@ -563,7 +511,6 @@ const FORMAL = (() => {
       mine.insertBefore(card, mine.firstChild);
       card.querySelector("#formal-unlock-btn").addEventListener("click", () => openUnlock());
       card.querySelector("#formal-lock-btn").addEventListener("click", () => lock("典籍已锁定"));
-      card.querySelector("#formal-change-btn").addEventListener("click", openChangePassword);
       const auto = card.querySelector("#formal-autolock");
       auto.value = String(settings.autoLockMin);
       auto.addEventListener("change", () => {

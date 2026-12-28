@@ -4,10 +4,12 @@ const LICENSE = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const LICENSE_PUB = {"x":"bKgDXLc-UB4zXHBLOS8XrQJ2AoW884I-vpWcmvLNkoY","y":"_yENAttJ0LbGrUSbXOTvguz_V3RaEyN0nxXSc11FMQM"};
   const CONFIG_PUB = {"x":"GEfsU-Lom850SVtMVFc_7dHl_dBHi91ytq8aPL4Am8M","y":"ECgJ1OM_DroojyroYy3BA9F8cyHdbni44lWtK2in-Ig"};
-  const APP_VERSION = "4.1.0";
+  const APP_VERSION = "4.1.1";
   const CONFIG_URL = "https://ztx03.github.io/config.json";
-  const PLANS = { month: 1, year: 2, permanent: 3 };
-  const PLAN_NAMES = { 1: "month", 2: "year", 3: "permanent" };
+  const PLANS = { month: 1, year: 2, permanent: 3, trial: 4, week: 5 };
+  const PLAN_NAMES = { 1: "month", 2: "year", 3: "permanent", 4: "trial", 5: "week" };
+  const PLAN_DURATIONS = { trial: 86400, week: 7 * 86400, month: 31 * 86400,
+    year: 366 * 86400, permanent: 0 };
   const b64u = bytes => {
     let s = "";
     const b = new Uint8Array(bytes);
@@ -60,8 +62,10 @@ const LICENSE = (() => {
       key, opts.dekRaw));
     const p = new Uint8Array(PAYLOAD_LEN);
     const dv = new DataView(p.buffer);
-    p[0] = 1; p[1] = PLANS[opts.plan]; p[2] = opts.policy || 1; p[3] = 0;
-    dv.setUint32(4, opts.iat >>> 0); dv.setUint32(8, (opts.exp || 0) >>> 0);
+    const v2 = opts.durationSec != null;
+    p[0] = v2 ? 2 : 1; p[1] = PLANS[opts.plan]; p[2] = opts.policy || 2; p[3] = 0;
+    dv.setUint32(4, opts.iat >>> 0);
+    dv.setUint32(8, (v2 ? opts.durationSec : (opts.exp || 0)) >>> 0);
     p.set(idBytes, 12); p.set(secret, 20); p.set(nonce, 36); p.set(wrapped, 48);
     const signed = concat(enc.encode("MW41"), p);
     const sig = new Uint8Array(await opts.sign(signed));
@@ -78,7 +82,7 @@ const LICENSE = (() => {
     const ok = await verifySig(pub || LICENSE_PUB, sig, concat(enc.encode("MW41"), p));
     if (!ok) throw new Error("激活码签名无效：可能被篡改或不是本应用的码");
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
-    if (p[0] !== 1 || !PLAN_NAMES[p[1]]) throw new Error("激活码版本不受支持，请更新应用");
+    if (![1, 2].includes(p[0]) || !PLAN_NAMES[p[1]]) throw new Error("激活码版本不受支持，请更新应用");
     const idBytes = p.subarray(12, 20), secret = p.subarray(20, 36);
     const key = await wrapKey(idBytes, secret);
     let dekRaw;
@@ -88,8 +92,10 @@ const LICENSE = (() => {
           additionalData: enc.encode("mowen-xiaoguan:license-dek:v1") },
         key, p.subarray(48, 96).subarray(0, 48)));
     } catch (e) { throw new Error("激活码无效：授权数据校验失败"); }
-    return { id: hex(idBytes), plan: PLAN_NAMES[p[1]], policy: p[2],
-             iat: dv.getUint32(4), exp: dv.getUint32(8), dekRaw };
+    const field = dv.getUint32(8);
+    return { id: hex(idBytes), plan: PLAN_NAMES[p[1]], policy: p[2], version: p[0],
+             iat: dv.getUint32(4), exp: p[0] === 2 ? 0 : field,
+             durationSec: p[0] === 2 ? field : null, dekRaw };
   }
   function evaluate(record, config, now, lastOnline, maxSeen) {
     if (!record) return { state: "none" };
@@ -107,7 +113,9 @@ const LICENSE = (() => {
       if (offlineRemainSec <= 0)
         return { state: "reverify", offlineRemainSec: 0, clockRollback: !!clockRollback };
     }
-    if (record.exp && record.exp - effNow <= 7 * 86400)
+    const soonSec = record.plan === "trial" ? 6 * 3600
+      : record.plan === "week" ? 86400 : 7 * 86400;
+    if (record.exp && record.exp - effNow <= soonSec)
       return { state: "expiring", offlineRemainSec, clockRollback: !!clockRollback };
     if (offlineRemainSec !== null && effNow - (lastOnline || effNow) > 3600)
       return { state: "grace", offlineRemainSec, clockRollback: !!clockRollback };
@@ -158,7 +166,7 @@ const LICENSE = (() => {
     return 0;
   }
   return { issueCode, verifyCode, evaluate, signConfig, verifyConfig, cmpVersion,
-           canonical, APP_VERSION, CONFIG_URL,
+           canonical, APP_VERSION, CONFIG_URL, PLANS, PLAN_DURATIONS,
            hasPubKeys: () => !!(LICENSE_PUB && CONFIG_PUB) };
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = LICENSE;

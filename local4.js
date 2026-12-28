@@ -1,6 +1,6 @@
 "use strict";
 const MW4 = (() => {
-  const VERSION = "4.1.0";
+  const VERSION = "4.1.1";
   const SCHEMA_VERSION = 1;
   const KEYS = {
     schema: "mw4.schema", projects: "mw4.projects", basket: "mw4.basket",
@@ -99,7 +99,7 @@ const MW4 = (() => {
       {key: "mode", label: "研究模式", value: LOCAL_MODE_TEXT, ok: true}
     ];
   }
-  const ANNOUNCE = {id: "4.1.0-local", title: "4.1 正式版",
+  const ANNOUNCE = {id: "4.1.1-local", title: "4.1.1 正式版",
     text: "65 部典籍签名激活码授权加密，AI 双库在线研究、专业排盘与研究档案。无账号、无云同步，资料保存在本机，记得导出备份。"};
   const TERMS = ["日主","月令","提纲","旺衰","格局","用神","喜忌","调候","十神","比肩","劫财",
     "食神","伤官","正财","偏财","正官","七杀","正印","偏印","藏干","空亡","旬空","神煞",

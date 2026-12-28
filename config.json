@@ -1,16 +1,17 @@
 {
- "announcement": "莫问小馆 4.1 已发布：签名激活码一人一码，旧发行密码迁移期仍可用。",
- "latest": "4.1.0",
- "minVersion": "4.0.0",
+ "announcement": "莫问小馆 4.1.1 已发布：旧发行密码已全部停用，请使用激活码解锁（24小时免费试用/周卡/月卡/年卡/永久卡）。",
+ "latest": "4.1.1",
+ "minVersion": "4.1.1",
  "downloadUrl": "https://ztx03.github.io/",
- "changelog": "激活码授权、远程公告、72小时离线宽限、阅读与搜索优化、报告水印。",
+ "changelog": "旧发行密码停用；套餐定版试用/周卡/月卡/年卡/永久卡，时长从激活起算。",
  "graceHours": 72,
  "revoked": [
-  "96ed40402f298caa"
+  "96ed40402f298caa",
+  "0747293d21481664"
  ],
- "plansText": "套餐：月卡/年卡/永久卡，手动发码；价格与购买请联系发行方。",
+ "plansText": "套餐：24小时免费试用/周卡7天/月卡31天/年卡366天/永久卡，时长从激活起算，一人一码；购买请联系发行方。",
  "v": 1,
- "seq": 6,
- "issued": 1798459117,
- "sig": "_BY93-GkyN6d7KGPty6eSsaoLcFYdWd3E7s3f2k9tn7z39GaiZ7x7SWv1mRwtAQNu_Vvnz2cDMN_iex-jW8JxQ"
+ "seq": 8,
+ "issued": 1798460415,
+ "sig": "VP9svPWHt0zdraPjlConqW08Q6epyt4tWmk2laPUxZyQ-X-YcoSnF9PSyCkuFoDebzUDLKwHQJolyZqT2t1ZxQ"
 }

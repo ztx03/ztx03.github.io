@@ -242,7 +242,7 @@ const AI = (() => {
   function buildMcpInitialize(id){
     return {jsonrpc: "2.0", id: id == null ? 1 : id, method: "initialize",
       params: {protocolVersion: "2025-03-26", capabilities: {},
-        clientInfo: {name: "mowen-shuku", version: "4.1.0"}}};
+        clientInfo: {name: "mowen-shuku", version: "4.1.1"}}};
   }
   function buildMcpInitialized(){
     return {jsonrpc: "2.0", method: "notifications/initialized", params: {}};

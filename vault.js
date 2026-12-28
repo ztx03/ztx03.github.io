@@ -14,12 +14,6 @@ const VAULT = (() => {
     return bytes;
   };
   const rand = n => globalThis.crypto.getRandomValues(new Uint8Array(n));
-  async function deriveKek(password, salt, iterations) {
-    const base = await subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
-    return subtle.deriveKey(
-      { name: "PBKDF2", hash: "SHA-256", salt, iterations },
-      base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-  }
   async function gzip(text) {
     if (typeof CompressionStream === "undefined") return enc.encode(text);
     const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
@@ -32,21 +26,15 @@ const VAULT = (() => {
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
     return await new Response(stream).text();
   }
-  async function createManifest(password, iterations, fixedDekRaw) {
+  async function createManifest(fixedDekRaw) {
     const dekRaw = fixedDekRaw ? new Uint8Array(fixedDekRaw) : rand(32);
-    const salt = rand(16), nonce = rand(12);
-    const kek = await deriveKek(password, salt, iterations);
-    const wrapped = await subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
-      kek, dekRaw);
     const fp = await subtle.digest("SHA-256", dekRaw);
     return {
       manifest: {
         dekFingerprint: Array.from(new Uint8Array(fp).subarray(0, 8))
           .map(x => x.toString(16).padStart(2, "0")).join(""),
-        format: "mowen-xiaoguan-vault", version: 2, appVersion: "4.1.0",
-        kdf: { name: "PBKDF2", hash: "SHA-256", iterations, salt: b64(salt) },
-        wrap: { alg: "AES-256-GCM", nonce: b64(nonce), data: b64(wrapped) },
+        format: "mowen-xiaoguan-vault", version: 3, appVersion: "4.1.1",
+        auth: "signed-license-only",
         cipher: { alg: "AES-256-GCM", compression: "gzip" }
       },
       dekRaw
@@ -71,32 +59,14 @@ const VAULT = (() => {
     manifest = opts.manifest;
     fetchBytes = opts.fetchBytes;
     storage = opts.storage || null;
-    try {
-      const raw = storage && storage.getItem(OVERRIDE_KEY);
-      if (raw) { const m = JSON.parse(raw);
-        if (m && m.format === manifest.format && m.version === manifest.version &&
-            m.dekFingerprint && m.dekFingerprint === manifest.dekFingerprint) manifest = m;
-        else if (storage) storage.removeItem(OVERRIDE_KEY);
-      }
-    } catch (e) { /* 覆盖损坏则回退发行 manifest */ }
+    try { if (storage) { storage.removeItem(OVERRIDE_KEY);
+      storage.removeItem(OVERRIDE_KEY + ".tmp"); } } catch (e) {}
   }
   function isUnlocked() { return !!dek; }
-  async function unlock(password) {
-    if (!manifest) throw new Error("授权数据未就绪");
-    const kek = await deriveKek(password, unb64(manifest.kdf.salt), manifest.kdf.iterations);
-    let dekRaw;
-    try {
-      dekRaw = await subtle.decrypt(
-        { name: "AES-GCM", iv: unb64(manifest.wrap.nonce),
-          additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
-        kek, unb64(manifest.wrap.data));
-    } catch (e) {
-      const err = new Error("授权密码不正确，请核对后重试");
-      err.code = "VAULT_BAD_PASSWORD";
-      throw err;
-    }
-    dek = await importDek(new Uint8Array(dekRaw));
-    return true;
+  async function unlock() {
+    const err = new Error("旧发行密码已停用，请使用激活码解锁典籍");
+    err.code = "VAULT_LEGACY_DISABLED";
+    throw err;
   }
   function lock() { dek = null; }
   async function unlockWithDek(dekRaw) {
@@ -122,52 +92,10 @@ const VAULT = (() => {
     }
     return gunzip(new Uint8Array(plain), manifest.cipher.compression === "gzip");
   }
-  async function changePassword(oldPassword, newPassword) {
-    if (!storage) throw new Error("当前环境不支持本机改密");
-    if (!newPassword || newPassword.length < 8) throw new Error("新密码至少 8 位");
-    const kekOld = await deriveKek(oldPassword, unb64(manifest.kdf.salt), manifest.kdf.iterations);
-    let dekRaw;
-    try {
-      dekRaw = new Uint8Array(await subtle.decrypt(
-        { name: "AES-GCM", iv: unb64(manifest.wrap.nonce),
-          additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
-        kekOld, unb64(manifest.wrap.data)));
-    } catch (e) {
-      const err = new Error("原授权密码不正确，未做任何更改");
-      err.code = "VAULT_BAD_PASSWORD";
-      throw err;
-    }
-    const salt = rand(16), nonce = rand(12);
-    const kekNew = await deriveKek(newPassword, salt, manifest.kdf.iterations);
-    const wrapped = await subtle.encrypt(
-      { name: "AES-GCM", iv: nonce, additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
-      kekNew, dekRaw);
-    const next = JSON.parse(JSON.stringify(manifest));
-    next.kdf.salt = b64(salt);
-    next.wrap = { alg: "AES-256-GCM", nonce: b64(nonce), data: b64(wrapped) };
-    next.localPasswordChangedAt = new Date().toISOString();
-    const prevRaw = storage.getItem(OVERRIDE_KEY);
-    try {
-      storage.setItem(OVERRIDE_KEY + ".tmp", JSON.stringify(next));
-      const check = JSON.parse(storage.getItem(OVERRIDE_KEY + ".tmp"));
-      const kekCheck = await deriveKek(newPassword, unb64(check.kdf.salt), check.kdf.iterations);
-      await subtle.decrypt(
-        { name: "AES-GCM", iv: unb64(check.wrap.nonce),
-          additionalData: enc.encode("mowen-xiaoguan:dek:v1") },
-        kekCheck, unb64(check.wrap.data));
-      storage.setItem(OVERRIDE_KEY, JSON.stringify(next));
-      storage.removeItem(OVERRIDE_KEY + ".tmp");
-    } catch (e) {
-      try {
-        if (prevRaw == null) storage.removeItem(OVERRIDE_KEY);
-        else storage.setItem(OVERRIDE_KEY, prevRaw);
-        storage.removeItem(OVERRIDE_KEY + ".tmp");
-      } catch (_) {}
-      throw new Error("改密失败，已回滚到原密码，典籍数据未受影响");
-    }
-    manifest = next;
-    dek = await importDek(dekRaw);
-    return true;
+  async function changePassword() {
+    const err = new Error("旧发行密码已停用，本机改密功能已移除，请使用激活码");
+    err.code = "VAULT_LEGACY_DISABLED";
+    throw err;
   }
   function resetLocalPassword() {
     if (storage) storage.removeItem(OVERRIDE_KEY);

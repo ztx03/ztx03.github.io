@@ -2462,7 +2462,7 @@ function renderMw4Mine(){
   </div>
   <div class="card" id="mw4-diag-card"><h2>本地服务状态 · 诊断 · 完整性</h2>
     <ul class="plain-list">${status.map(x => `<li><b>${esc(x.label)}</b>：${esc(x.value)}</li>`).join("")}</ul>
-    <p class="hint">版本 4.1.0 正式版（无账号 · 无云同步 · 签名激活码授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
+    <p class="hint">版本 4.1.1 正式版（无账号 · 无云同步 · 签名激活码授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
       · 最近检索 ${diag.timings.lastSearchMs == null ? "未测" : diag.timings.lastSearchMs + " 毫秒"}
       · 最近排盘 ${diag.timings.lastChartMs == null ? "未测" : diag.timings.lastChartMs + " 毫秒"}
       · 本机数据估算约 ${storage.kb} KB。${esc(storage.note)}</p>
@@ -2658,7 +2658,7 @@ function init(){
   $("#ask-mode").value = store.get("askMode", "local");
   const totalChars = CATALOG.reduce((s, b) => s + b.chars, 0);
   $("#about-text").textContent =
-    `莫问小馆 · 4.1 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，签名激活码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
+    `莫问小馆 · 4.1.1 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，签名激活码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
   const lastPillars = store.get("lastPillars", null);
   if (lastPillars) ["year","month","day","hour"].forEach((k, i) => $("#p-" + k).value = lastPillars[i] || "");
   let last = store.get("lastView", "library");
@@ -2678,4 +2678,4 @@ window.__onBack = function(){
 init();
 }
 
-/* build:mowen-xiaoguan-4.1.0-327a345e7f71 */
+/* build:mowen-xiaoguan-4.1.1-55898ba0e9d9 */

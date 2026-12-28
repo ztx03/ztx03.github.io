@@ -378,10 +378,8 @@ html[data-mode="normal"] #mw4-project-card,html[data-mode="normal"] #research-li
 html[data-mode="normal"] #mw4-search-extra{display:none}
 :focus-visible{outline:2px solid var(--accent,#1f6f54);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-/* 4.1：激活码/公告/护眼/简介 */
+/* 4.1.1：激活码/公告/护眼/简介 */
 .formal-dialog textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid var(--line,#ddd6bd);border-radius:10px;background:var(--surface,#fff);color:inherit}
-.formal-legacy{margin-top:14px;border-top:1px solid var(--line,#ddd6bd);padding-top:10px}
-.formal-legacy summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
 .formal-dl{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;text-decoration:none}
 .book .intro{color:var(--muted);font-size:13px;line-height:1.6;margin-top:4px;overflow-wrap:anywhere}
 #reader-body[data-paper="huyan"]{background:#EAF2E4;color:#24382C}
