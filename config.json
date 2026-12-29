@@ -1,9 +1,9 @@
 {
- "announcement": "莫问小馆4.1.5修复版已发布：消除bug与错误，严谨求实。",
- "latest": "4.1.5",
+ "announcement": "莫问小馆4.2.0已发布！",
+ "latest": "4.2.0",
  "minVersion": "4.1.1",
  "downloadUrl": "https://ztx03.github.io/",
- "changelog": "4.1.5全面修复：AI限流退避、命盘事实与引用校验、证据来源明示、备份导入、夜间弹窗、解锁恢复。",
+ "changelog": "4.2.0：AI回答Markdown安全真渲染（表格横滑/引用可点/防注入）、术语词典35条、版面放宽触控优化、DeepSeek预设说明更新。覆盖安装勿先卸载。",
  "graceHours": 72,
  "revoked": [
   "96ed40402f298caa",
@@ -13,7 +13,7 @@
  ],
  "plansText": "套餐：24小时免费试用/周卡7天/月卡31天/年卡366天/永久卡，时长从激活起算，一人一码；购买请联系发行方。",
  "v": 1,
- "seq": 12,
- "issued": 1798509401,
- "sig": "PapdFoHQpL2Jqtlp66eLdPoiv6tjvhuNqOBpvbokM8GUnwEZ_4LpRP3qvMLXIg7P2M-eQxsfoRP61lqV1xxI1w"
+ "seq": 13,
+ "issued": 1798524860,
+ "sig": "sy8-_oKAJJyHrwBnX3kYpU-myoSpr2Vhe6dhnZw_un6PsVP30keJ8zihN3sfBc2fSEbiw0HOfl-9zFTxTtgttQ"
 }
