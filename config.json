@@ -8,11 +8,12 @@
  "revoked": [
   "96ed40402f298caa",
   "0747293d21481664",
-  "135190c833933376"
+  "135190c833933376",
+  "83f57fb3180a0c11"
  ],
  "plansText": "套餐：24小时免费试用/周卡7天/月卡31天/年卡366天/永久卡，时长从激活起算，一人一码；购买请联系发行方。",
  "v": 1,
- "seq": 10,
- "issued": 1798508994,
- "sig": "xYOwWeEWnV8PvSiXOEKCS7wupdao9dBgmAOIeNrvBefDb8QAQyMzwRlYPF74KoSSdiPI5OlQsvJLlMDK6eqbaA"
+ "seq": 11,
+ "issued": 1798509283,
+ "sig": "4ma5rE5E_pJiGj-Rm9kJhfrelABPKXhn71059QlcqaTqzkA8X-V4wOwwPe0PXlmWzApx9MvpI5GpkTlTsmmkgg"
 }
