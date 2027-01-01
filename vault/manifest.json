@@ -2,21 +2,23 @@
  "dekFingerprint": "452bedb3701aac66",
  "format": "mowen-xiaoguan-vault",
  "version": 3,
- "appVersion": "4.1.1",
+ "appVersion": "4.5.0",
  "auth": "signed-license-only",
  "cipher": {
   "alg": "AES-256-GCM",
   "compression": "gzip"
  },
- "books": 65,
- "indexEntries": 67260,
+ "books": 66,
+ "contentVersion": "kb66-2027-01-01",
+ "schemaVersion": 3,
+ "indexEntries": 70241,
  "stats": {
-  "books": 65,
-  "chars": 1944965,
-  "blocks": 49677,
-  "tables": 3356,
-  "rows": 20954,
-  "cells": 76369,
-  "indexEntries": 67260
+  "books": 66,
+  "chars": 2190056,
+  "blocks": 58910,
+  "tables": 2252,
+  "rows": 13598,
+  "cells": 48523,
+  "indexEntries": 70241
  }
 }

@@ -6,7 +6,7 @@
  "scope": "./",
  "display": "standalone",
  "background_color": "#F7F5EC",
- "theme_color": "#F7F5EC",
+ "theme_color": "#14532D",
  "description": "专业命理研究、传统典籍阅读、四柱排盘与 AI 辅助研究",
  "icons": [
   {
