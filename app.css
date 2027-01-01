@@ -44,14 +44,14 @@ button:active{transform:scale(.985)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,a:focus-visible{
   outline:2px solid var(--gold-deep);outline-offset:2px}
 ::selection{background:var(--jade-pale);color:var(--jade-deep)}
-#topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;
+#topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:9px;
   padding:10px calc(16px + var(--safe-r)) 10px calc(16px + var(--safe-l));
   background:color-mix(in srgb,var(--bg) 88%,transparent);
   -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
   border-bottom:1px solid var(--border)}
 .seal{width:46px;height:46px;border-radius:8px;flex:none;display:block;box-shadow:var(--shadow-sm)}
 .brand{flex:1;min-width:0}
-.brand h1{margin:0;font-size:21px;letter-spacing:4px;color:var(--jade-deep)}
+.brand h1{margin:0;font-size:21px;letter-spacing:3px;color:var(--jade-deep);white-space:nowrap}
 html[data-theme="dark"] .brand h1{color:var(--ink)}
 .brand p{margin:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icon-btn{min-width:48px;min-height:48px;border:1px solid var(--border);border-radius:14px;
@@ -366,23 +366,163 @@ html[data-theme="dark"] .module h4{color:var(--accent2)}
   .pillar-inputs{grid-template-columns:repeat(2,1fr)}
 }
 
+.msg .body,.deep-sec .body,.legal-p{overflow-wrap:anywhere;word-break:break-word}
+
+/* 4.1.2 性能与溢出兜底 */
+body{overflow-x:clip}
+.blk{content-visibility:auto;contain-intrinsic-size:auto 72px}
+.hint,.error,#chat-status,#search-status,#deep-status{overflow-wrap:anywhere}
+.row>input{flex:2 1 160px;min-width:0;width:auto}
+.hist-chip,.search-clear{min-height:44px;min-width:44px}
+@media (max-width:420px){
+  .brand p{display:none}
+  .seal{width:38px;height:38px}
+  .brand h1{font-size:19px;letter-spacing:2px}
+  .icon-btn{min-width:44px;min-height:44px}
+}
+
+/* ===== 4.2 设计系统增补：版面放宽/触控/Markdown ===== */
+:root{--touch:48px;--radius42:14px;--space42:14px}
+button,.tab,.chip{min-height:var(--touch)}
+.card{padding:var(--space42)}
+@media (max-width:380px){.card{padding:12px}body{font-size:16px}}
+.msg .body,.deep-sec .body{white-space:normal;overflow-wrap:anywhere;line-height:1.75}
+.md-body42 .md-p{margin:.55em 0}
+.md-body42 .md-h{margin:.9em 0 .4em;line-height:1.4}
+.md-body42 .md-list{margin:.4em 0;padding-left:1.4em}
+.md-body42 .md-list li{margin:.25em 0}
+.md-body42 .md-quote{border-left:3px solid var(--jade,#2e7d6b);margin:.6em 0;padding:.2em .8em;opacity:.92}
+.md-body42 .md-hr{border:none;border-top:1px solid var(--border,#ccc);margin:1em 0}
+.md-body42 code{background:rgba(127,127,127,.16);padding:.08em .35em;border-radius:6px;font-size:.92em}
+.md-body42 .md-code{overflow-x:auto;padding:10px;border-radius:10px;background:rgba(127,127,127,.12)}
+.md-table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:.6em 0;border:1px solid var(--border,#ccc);border-radius:10px}
+.md-table{border-collapse:collapse;min-width:100%}
+.md-table th,.md-table td{padding:8px 10px;border-bottom:1px solid var(--border,#ddd);text-align:left;vertical-align:top;min-width:72px}
+.md-label{font-size:.86em;padding:.05em .4em;border-radius:999px;border:1px solid currentColor;white-space:nowrap}
+.md-label-warn{color:#b3541e}.md-label-ok{color:var(--jade-deep,#1f5c4d)}
+.ev-ref{min-height:32px;padding:2px 8px;border-radius:999px;font-size:.86em;cursor:pointer}
+.gloss-item{padding:10px 0;border-bottom:1px solid var(--border,#e2e2e2)}
+.gloss-item p{margin:.3em 0;line-height:1.65}
+#glossary-search{width:100%;min-height:var(--touch);box-sizing:border-box}
+
+/* ===== 4.5 藏书阁：墨青头图/朱砂印/鎏金统计带/四色入口/悬浮胶囊底栏 =====
+   界面第一优先级：版面放宽、按键层级、触控≥48dp、防误触、夜间对比度。
+   capsule = 悬浮胶囊底栏（左右留边、圆角、阴影，不贴边整条）。 */
+:root{--moqing:#0E3A34;--moqing2:#155048;--zhusha:#B03A2E;--liujin:#C9A45C;
+  --tabbar-h:64px}
+html[data-theme="dark"]{--moqing:#0A2A26;--moqing2:#123C36}
+/* 顶栏瘦身：56px 级，品牌一行 */
+#topbar{padding-top:6px;padding-bottom:6px;min-height:56px}
+.seal{width:38px;height:38px;border-radius:7px}
+.brand h1{font-size:19px;letter-spacing:3px}
+.brand p{font-size:12px}
+.icon-btn{min-width:48px;min-height:48px;border-radius:12px}
+/* 版面放宽：边距 12px、卡片内边距 14px，正文不缩字号 */
+#main{padding-left:calc(12px + var(--safe-l));padding-right:calc(12px + var(--safe-r));
+  padding-top:12px;padding-bottom:calc(var(--tabbar-h) + 34px + var(--safe-b))}
+.card{padding:14px;border-radius:16px}
+.msg{max-width:100%}
+.msg.assistant{width:100%}
+#reader-body{padding:20px 11px;line-height:1.85}
+.deep-sec{padding:12px 13px}
+/* 墨青头图 + 朱砂印 + 鎏金统计带 */
+.hero{background:
+  radial-gradient(90% 130% at 100% 0%,rgba(201,164,92,.28),transparent 55%),
+  radial-gradient(70% 100% at 0% 115%,rgba(176,58,46,.20),transparent 55%),
+  linear-gradient(135deg,var(--moqing) 0%,var(--moqing2) 58%,#1E6B5E 135%);
+  border-color:rgba(201,164,92,.55);padding:20px 18px 16px}
+.hero .hero-seal{box-shadow:0 0 0 2px rgba(176,58,46,.85),0 6px 16px rgba(0,0,0,.35)}
+.hero .hero-stats{border-top:1px solid rgba(201,164,92,.55);color:#EFE6CC}
+.hero .hero-stats b{color:var(--liujin);font-size:17px}
+/* 四色入口卡：检索墨青/问命朱砂/排盘鎏金/收藏青玉，色标+图标同色 */
+.quick-grid{gap:9px}
+.quick{min-height:82px;border-radius:15px;font-weight:600;position:relative;overflow:hidden}
+.quick::before{content:"";position:absolute;top:0;left:0;right:0;height:4px}
+.quick-grid .quick:nth-child(1)::before{background:var(--moqing2)}
+.quick-grid .quick:nth-child(1) svg{color:var(--moqing2)}
+.quick-grid .quick:nth-child(2)::before{background:var(--zhusha)}
+.quick-grid .quick:nth-child(2) svg{color:var(--zhusha)}
+.quick-grid .quick:nth-child(3)::before{background:var(--liujin)}
+.quick-grid .quick:nth-child(3) svg{color:#9C7B43}
+.quick-grid .quick:nth-child(4)::before{background:#367D69}
+.quick-grid .quick:nth-child(4) svg{color:#367D69}
+html[data-theme="dark"] .quick-grid .quick:nth-child(1) svg{color:#7FB8A2}
+html[data-theme="dark"] .quick-grid .quick:nth-child(2) svg{color:#E08A7E}
+html[data-theme="dark"] .quick-grid .quick:nth-child(3) svg{color:var(--liujin)}
+html[data-theme="dark"] .quick-grid .quick:nth-child(4) svg{color:#9CC9B6}
+/* 悬浮胶囊底栏 capsule */
+#tabbar{left:12px;right:12px;bottom:calc(10px + var(--safe-b));border:1px solid var(--border);
+  border-radius:999px;padding:4px 6px;box-shadow:0 10px 28px rgba(14,58,52,.22),0 2px 6px rgba(14,58,52,.14);
+  background:color-mix(in srgb,var(--surface) 94%,transparent)}
+.tab{min-height:56px;border-radius:999px;font-size:12.5px;gap:2px}
+.tab svg{width:22px;height:22px}
+.tab.on{background:var(--moqing);color:#F2EFE2}
+html[data-theme="dark"] .tab.on{background:#1E5F50;color:#F2EFE2}
+.tab.on::before{display:none}
+.tab:active{transform:scale(.96)}
+#toast{bottom:calc(var(--tabbar-h) + 30px + var(--safe-b))}
+/* 按键层级：主操作实心突出，次操作描边，危险操作隔离 */
+.primary{min-height:52px;font-size:16px;border-radius:13px}
+.ghost{min-height:48px;border-radius:13px}
+.row{gap:9px}
+.row .primary{flex:1.4}
+.danger-zone{margin-top:16px;border:1px dashed color-mix(in srgb,var(--zhusha) 55%,var(--border));
+  border-radius:14px;padding:12px 13px}
+.danger-zone .sub-h{margin:0 0 4px;color:var(--zhusha)}
+.btn-danger{color:var(--zhusha);border-color:color-mix(in srgb,var(--zhusha) 45%,var(--border))}
+.btn-danger:active{background:color-mix(in srgb,var(--zhusha) 10%,var(--surface))}
+.chip,.hist-chip,.search-clear,#reader-tools .tool-btn,#toc button{min-height:48px}
+.search-clear{min-width:48px}
+.blk .fav{min-width:48px;min-height:48px}
+.ev-ref{min-height:40px;padding:4px 10px}
+/* 书目/结果卡：左色脊按分类感保留，标题层级拉开 */
+.book{padding:13px 14px;border-radius:15px}
+.book .spine{background:linear-gradient(180deg,var(--liujin),var(--zhusha))}
+.book h3{font-size:17.5px}
+.sec-head h2{font-size:18px}
+.card h2{font-size:18.5px}
+/* 输入：16px 防 iOS 缩放观感、聚焦描边鎏金 */
+input,textarea,select{font-size:16px}
+input:focus,textarea:focus,select:focus{border-color:var(--liujin)}
+/* 键盘避让：JS 写 --kb，底部留白随键盘增高 */
+body.kb-open #main{padding-bottom:calc(var(--kb,0px) + 24px)}
+body.kb-open #tabbar{display:none}
+/* 夜间对比度兜底 */
+html[data-theme="dark"] .hint{color:#C2CDBD}
+html[data-theme="dark"] .result .src,html[data-theme="dark"] .ev-item .src{color:var(--liujin)}
+@media (max-width:380px){
+  #main{padding-left:calc(10px + var(--safe-l));padding-right:calc(10px + var(--safe-r))}
+  .card{padding:12px}
+  #reader-body{padding:18px 7px}
+  .quick{font-size:13px;min-height:78px}
+  .tab{font-size:12px}
+}
+@media (min-width:700px){
+  #tabbar{left:50%;right:auto;transform:translateX(-50%);width:min(640px,92vw)}
+}
+/* 4.5 截图审查修正：阅读器收藏键不压标题、粘性头贴顶栏 */
+#reader-head{top:57px}
+#reader-body h2,#reader-body h3,#reader-body h4{padding-right:132px}
+.blk .fav,.blk .excerpt-btn,.blk .basket-btn{background:color-mix(in srgb,var(--paper) 88%,transparent);
+  border-radius:999px}
+
 /* 莫问小馆正式版：授权与模式 */
 #formal-dialog-wrap{position:fixed;inset:0;background:rgba(20,32,26,.45);z-index:90;display:flex;align-items:flex-end;justify-content:center;padding:16px;padding-bottom:calc(16px + env(safe-area-inset-bottom))}
-.formal-dialog{background:var(--card,#fffdf4);color:var(--ink,#22302a);border:1px solid var(--line,#ddd6bd);border-radius:18px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:20px;box-shadow:0 18px 50px rgba(20,40,30,.25)}
+.formal-dialog{background:var(--surface,#fffdf4);color:var(--ink,#22302a);border:1px solid var(--border,#ddd6bd);border-radius:18px;max-width:560px;width:100%;max-height:86vh;overflow:auto;padding:20px;box-shadow:0 18px 50px rgba(20,40,30,.25)}
 .formal-dialog h2{margin:0 0 10px;font-size:20px}
 .legal-p{line-height:1.75;margin:10px 0}
 .pw-row{display:flex;gap:8px}.pw-row input{flex:1;min-width:0}
 .formal-banner{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.formal-auth-btn{white-space:nowrap}
+.formal-auth-btn{white-space:nowrap;font-size:13px;padding:8px 10px;flex:none;max-width:38vw;overflow:hidden;text-overflow:ellipsis}
 html[data-mode="normal"] #mw4-project-card,html[data-mode="normal"] #research-library-card .row{display:none}
 html[data-mode="normal"] #mw4-search-extra{display:none}
+html[data-mode="normal"] [data-basket-block],html[data-mode="normal"] [data-basket-ev],html[data-mode="normal"] .basket-btn{display:none!important}
 :focus-visible{outline:2px solid var(--accent,#1f6f54);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-/* 4.1.1：激活码/公告/护眼/简介 */
-.formal-dialog textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid var(--line,#ddd6bd);border-radius:10px;background:var(--surface,#fff);color:inherit}
+/* 4.2.0：AI退避/解锁恢复/错误文案 */
+.formal-dialog textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid var(--border,#ddd6bd);border-radius:10px;background:var(--surface,#fff);color:inherit}
 .formal-dl{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;text-decoration:none}
 .book .intro{color:var(--muted);font-size:13px;line-height:1.6;margin-top:4px;overflow-wrap:anywhere}
 #reader-body[data-paper="huyan"]{background:#EAF2E4;color:#24382C}
 .row{flex-wrap:wrap;gap:8px}
 .row .primary,.row .ghost{flex:1 1 30%;min-width:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
-mark{background:#F3D98B;color:inherit;padding:0 1px;border-radius:2px}

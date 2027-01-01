@@ -33,7 +33,7 @@ const VAULT = (() => {
       manifest: {
         dekFingerprint: Array.from(new Uint8Array(fp).subarray(0, 8))
           .map(x => x.toString(16).padStart(2, "0")).join(""),
-        format: "mowen-xiaoguan-vault", version: 3, appVersion: "4.1.1",
+        format: "mowen-xiaoguan-vault", version: 3, appVersion: "4.5.0",
         auth: "signed-license-only",
         cipher: { alg: "AES-256-GCM", compression: "gzip" }
       },
@@ -71,12 +71,21 @@ const VAULT = (() => {
   function lock() { dek = null; }
   async function unlockWithDek(dekRaw) {
     if (!manifest) throw new Error("授权数据未就绪");
-    dek = await importDek(new Uint8Array(dekRaw));
+    const raw = new Uint8Array(dekRaw);
+    if (raw.length !== 32) throw new Error("授权数据校验失败：密钥长度异常");
+    if (manifest.dekFingerprint) {
+      const fp = await subtle.digest("SHA-256", raw);
+      const got = Array.from(new Uint8Array(fp).subarray(0, 8))
+        .map(x => x.toString(16).padStart(2, "0")).join("");
+      if (got !== manifest.dekFingerprint)
+        throw new Error("授权数据校验失败：激活码与本版典籍不匹配，请联系发行方");
+    }
+    dek = await importDek(raw);
     return true;
   }
   async function decryptResource(id, path) {
     if (!dek) {
-      const err = new Error("典籍未授权：输入统一授权密码解锁后可阅读与检索");
+      const err = new Error("典籍未授权：输入激活码解锁后可阅读与检索");
       err.code = "VAULT_LOCKED";
       throw err;
     }

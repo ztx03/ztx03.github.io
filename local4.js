@@ -1,6 +1,6 @@
 "use strict";
 const MW4 = (() => {
-  const VERSION = "4.1.1";
+  const VERSION = "4.5.0";
   const SCHEMA_VERSION = 1;
   const KEYS = {
     schema: "mw4.schema", projects: "mw4.projects", basket: "mw4.basket",
@@ -62,7 +62,7 @@ const MW4 = (() => {
     return {
       localName: "",               /* 本地称呼，非账号 */
       aiPreset: "quick",
-      sendToggles: {name: true, birthTime: false, place: false, chart: true, notes: false, history: true},
+      sendToggles: {name: false, birthTime: false, place: false, chart: true, notes: false, history: true},
       externalEnabled: true,       /* 外部资料（灵枢）开关，用户可关 */
       diagEnabled: false,          /* 诊断默认关 */
       announceDismissed: ""
@@ -99,8 +99,8 @@ const MW4 = (() => {
       {key: "mode", label: "研究模式", value: LOCAL_MODE_TEXT, ok: true}
     ];
   }
-  const ANNOUNCE = {id: "4.1.1-local", title: "4.1.1 正式版",
-    text: "65 部典籍签名激活码授权加密，AI 双库在线研究、专业排盘与研究档案。无账号、无云同步，资料保存在本机，记得导出备份。"};
+  const ANNOUNCE = {id: "4.5.0-local", title: "4.5.0 藏书阁大更新",
+    text: "典籍换新六十六篇（新增应期推断与综合实战两部），AI 认知体系升级，界面与按键布局全面优化。覆盖升级保留你的数据、激活与密钥；无账号、无云同步，记得导出备份。"};
   const TERMS = ["日主","月令","提纲","旺衰","格局","用神","喜忌","调候","十神","比肩","劫财",
     "食神","伤官","正财","偏财","正官","七杀","正印","偏印","藏干","空亡","旬空","神煞",
     "大运","流年","流月","起运","真太阳时","子初换日","子正换日","立春","节气","刑冲合害",
@@ -129,9 +129,9 @@ const MW4 = (() => {
       if (!seen.has(k) && out.length < limit){ seen.add(k); out.push(c); }
     });
     return {term: t, definition: null,
-      definitionNote: "本应用不编造术语定义；以下为六十五篇典籍原文语境，出处可点开核对。",
+      definitionNote: "本应用不编造术语定义；以下为六十六篇典籍原文语境，出处可点开核对。",
       contexts: out,
-      note: out.length ? "" : "本地资料未检索到支持依据：六十五篇里没有「" + t + "」的原文语境。"};
+      note: out.length ? "" : "本地资料未检索到支持依据：六十六篇里没有「" + t + "」的原文语境。"};
   }
   function toggleTermFav(favs, term, at){
     const list = alive(favs).map(clone), t = str(term).trim();
@@ -308,7 +308,13 @@ const MW4 = (() => {
   function createProject(opts, at){
     const o = opts || {}, t = at || Date.now();
     const modules = {};
-    PROJECT_MODULES.forEach(m => { modules[m] = {state: "未分析", note: ""}; });
+    PROJECT_MODULES.forEach(m => {
+      const given = (o.modules && typeof o.modules === "object") ? o.modules[m] : null;
+      const state = typeof given === "string" ? given
+        : (given && given.state) || "未分析";
+      modules[m] = {state: MODULE_STATES.includes(state) ? state : "未分析",
+        note: str(given && given.note || "")};
+    });
     return newEntity({
       id: o.id || uid("project", t),
       title: str(o.title || "未命名研究").trim() || "未命名研究",
@@ -429,7 +435,7 @@ const MW4 = (() => {
       title: r.title || "研究报告",
       subtitle: "莫问小馆 · 研究报告（本地导出）",
       meta: ["状态：" + ({draft: "草稿", done: "已完成", archived: "已归档"}[r.status] || "草稿"),
-        "更新：" + new Date(r.updatedAt || Date.now()).toISOString().slice(0, 10),
+        "更新：" + (isNaN(new Date(r.updatedAt).getTime()) ? new Date() : new Date(r.updatedAt)).toISOString().slice(0, 10),
         "章节顺序：" + order.join(" → ")],
       pillars: [], facts: [], dayun: null, sections,
       watermark: "莫问小馆",
@@ -451,7 +457,7 @@ const MW4 = (() => {
   }
   function batchExportText(input){
     const o = input || {}, parts = ["莫问小馆 · 研究库批量导出（本地）",
-      "导出时间：" + new Date(o.at || Date.now()).toLocaleString("zh-CN", {hour12: false}), ""];
+      "导出时间：" + (isNaN(new Date(o.at).getTime()) ? new Date() : new Date(o.at)).toLocaleString("zh-CN", {hour12: false}), ""];
     alive(o.projects).forEach(p => parts.push(projectToText(p), "\n---\n"));
     arr(o.topics).forEach(t => {
       parts.push("# 专题：" + t.name);
@@ -521,6 +527,8 @@ const MW4 = (() => {
       lines = lines.filter(l => !/经度|出生地/.test(l));
     if (!t.name)
       lines = lines.map(l => l.replace(/^【命盘：[^】]*】/, "【命盘】"));
+    if (!t.birthTime)
+      lines = lines.map(l => l.replace(/\b(19|20)\d{2}\b/g, "某年"));
     return lines.join("\n");
   }
   const PRIVACY_TEXT = [
@@ -590,7 +598,7 @@ const MW4 = (() => {
       note: "耗时为本机真实测量；未测到的显示「未测」，不编造。"
     };
   }
-  const EXPECTED = {books: 65, chars: 1944965, blocks: 49677, tables: 3356, rows: 20954, cells: 76369, searchEntries: 67260};
+  const EXPECTED = {books: 66, chars: 2190056, blocks: 58910, tables: 2252, rows: 13598, cells: 48523, searchEntries: 70241};
   function integrityCheck(catalog, indexLength){
     const books = arr(catalog);
     const sum = k => books.reduce((s, b) => s + (Number(b[k]) || 0), 0);
@@ -607,12 +615,12 @@ const MW4 = (() => {
     ].map(r => ({...r, ok: r.actual === r.expected || typeof r.actual === "string"}));
     const ids = books.map(b => b.id);
     const missing = [];
-    for (let i = 1; i <= 65; i++){
+    for (let i = 1; i <= 66; i++){
       const id = "b" + String(i).padStart(3, "0");
       if (!ids.includes(id)) missing.push(id);
     }
     return {rows, missing, ok: !missing.length && rows.every(r => r.ok),
-      note: "与 3.1 审计基线对照（65 篇/1,966,779 字/50,187 块/3,398 表/21,211 行/67,985 索引）；表行与单元格数在数据报告中，目录层校验篇数/字数/块/表。"};
+      note: "与 4.5 审计基线对照（66 篇，统计以构建时原文重算回填）；表行与单元格数在数据报告中，目录层校验篇数/字数/块/表。"};
   }
   const LOCAL4_ARRAY_FIELDS = ["projects", "basket", "termFavs", "feedback"];
   function mergeLocal4(current, incoming, strategy){

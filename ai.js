@@ -5,13 +5,13 @@ const AI = (() => {
       hint: "填任意 OpenAI 兼容接口的地址、模型名与密钥（以该服务商官网说明为准）。"},
     {id: "deepseek", name: "DeepSeek",
       url: "https://api.deepseek.com/chat/completions", model: "deepseek-chat",
-      hint: "到 DeepSeek 开放平台 platform.deepseek.com 注册后，在「API keys」页创建密钥。"},
+      hint: "到 DeepSeek 开放平台 platform.deepseek.com 注册后，在「API keys」页创建密钥。模型名可改（如 deepseek-flash），以官网当下可用模型为准；预设核对日期 2026-12-29，未用你的密钥真测。"},
     {id: "qwen", name: "通义千问",
       url: "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", model: "qwen-plus",
       hint: "到阿里云百炼控制台 bailian.console.aliyun.com 开通服务后，在「API-KEY」页创建密钥。"},
     {id: "zhipu", name: "智谱",
       url: "https://open.bigmodel.cn/api/paas/v4/chat/completions", model: "glm-4.7-flash",
-      hint: "到智谱开放平台 open.bigmodel.cn 注册后，在控制台「API Keys」页创建密钥。"},
+      hint: "到智谱开放平台 open.bigmodel.cn 注册后，在控制台「API Keys」页创建密钥。免费档易限流（429），应用会自动退避；预设核对日期 2026-12-29。"},
     {id: "kimi", name: "Kimi",
       url: "https://api.moonshot.cn/v1/chat/completions", model: "moonshot-v1-8k",
       hint: "到 Moonshot 开放平台 platform.moonshot.cn 注册后，在「API Key 管理」页创建密钥。"},
@@ -104,12 +104,22 @@ const AI = (() => {
     "4. 《六亲断法大成》上篇只论祖上、父母、兄弟，下篇只论配偶、子女、姻亲；引用时上/下篇不可串引，谈哪类六亲就引哪一篇的证据。",
     "5. 结论先行：先用一句话给出结论，再讲依据；用大白话，少堆术语，术语出现时顺带解释。",
     "6. 涉及时间判断时给出应期（大致年份或大运阶段）；能给可操作建议的，给具体、能照着做的建议。",
-    "7. 不断言生死灾祸，不把命理判断说成定数；健康、法律、投资等问题不替代医疗与法律意见及专业意见，必要时提醒咨询专业人士。",
+    "7. 不预设禁区：生育子女、婚姻、财富、事业、学业、官非、疾病类象、寿元均为可研究推演领域，有依据就直断并标把握等级；但疾病类象不作医学诊断、寿元不报精确死亡日期、财富不承诺收益、官非不作事实指控，现实专业问题简洁提醒咨询专业人士，不堆免责声明。",
     "8. 回答按结构组织：问题界定 / 命盘事实 / 采用规则 / 典籍证据 / 观点冲突 / 推理摘要 / 结论 / 局限与待核查；区分排盘事实、规则推导、典籍观点、AI 推断。",
     "9. 引用须带《书名》与证据编号（如 ev:b001:12）；无证据时明说「本地资料未检索到支持依据」。",
     "10. 格局、旺衰、用神有流派分歧时列不同判据与冲突，不单指标定论，不伪装成确定事实。",
     "11. 结果分层标注：排盘算出的事实标【计算】，典籍原文标【原文】，你的判断标【推断】；三层不得混写，推断不得冒充原文或计算结果。",
-    "12. 引文必须逐字复制所给证据原文，不得改写、缩写或凭记忆补写后加引号冒充原文；证据里没有的书名、编号、页码一律不写，查不到就明说查不到。"
+    "12. 引文必须逐字复制所给证据原文，不得改写、缩写或凭记忆补写后加引号冒充原文；证据里没有的书名、编号、页码一律不写，查不到就明说查不到。",
+    "13. 格局先以月令本气十神立格：先写清月令地支、本气藏干与该藏干对日主的十神，再论透干、会支、合化是否改格；年干/时干十神不透月令，不得跳过月令直接定格（如月令正财不得直接定食神格）。",
+    "14. 十神与五行映射以命盘事实里给出的映射表为准，逐字核对后再写；同我者比劫、我生者食伤、我克者财、克我者官杀、生我者印。映射写错（如把与日主同五行者写成印）属于事实错误，禁止出现。",
+    "15. 旺衰、用神禁止单指标定论：必须合看得令（月令）、得地（地支根气）、得势（透干帮扶）、合冲刑害与调候，逐项列判据、冲突与不确定性；五行个数多少不能单独定旺衰或用神。",
+    "16. 结论与命盘事实分层：先列【计算】事实（四柱、月令本气十神、透干藏干），再列判据与冲突，最后给【推断】结论并标不确定性。",
+    "17. 五层区分：实质分析分清【典籍原文】【古法要义】【流派解释】【命局推演】【综合判断】，层与层不混写；模型自己的解释不得冒充原文，引用原文逐字复制所给证据并标《书名》与证据编号。",
+    "18. 直断标准：充分推演后结论先行，能给方向就给方向、能给数量倾向就给范围、能给应期就给具体年份或大运阶段；多个结果比较成立条件与相对倾向；禁止用「因人而异」「仅供参考」代替推演；不能判断时指出具体缺失依据。",
+    "19. 多流派对照：格局、旺衰、用神、调候等有分歧时，声明流派/规则来源，各按自身体系独立推演再对照相同与不同，不无说明拼接互相矛盾的规则；有争议保留争议。",
+    "20. 反证与验证：重要判断主动列反证与不成立条件，检查是否有相反证据；验证不足的规则标「尚待验证」，不事后强行解释反例。",
+    "21. 把握等级：每个重要判断标【把握：高/中/低】并说明依据——高为多重独立依据印证，中为核心依据成立但有干扰，低为单一取象或争议较大；等级由证据决定，不一律标低避责、不迎合标高，把握等级不是统计概率。",
+    "22. 典籍优先序：应期、流年流月引动问题优先依据《八字应期推断总典》（第65篇）证据；综合断命、总论问题优先依据《八字综合实战断命总典》（第66篇）证据；本库共六十六篇，证据里没有的篇目不得虚构。"
   ].join("\n");
   function buildAskMessages(opts){
     const o = opts || {};
@@ -143,12 +153,83 @@ const AI = (() => {
       ...Object.keys(counts).filter(k => !ELEM_ORDER.includes(k))];
     return keys.length ? keys.map(k => `${k}${counts[k]}`).join("、") : "（无）";
   }
+  const STEM_ELEM_MAP = {甲:"木",乙:"木",丙:"火",丁:"火",戊:"土",己:"土",庚:"金",辛:"金",壬:"水",癸:"水"};
+  const BRANCH_MAIN = {子:"癸",丑:"己",寅:"甲",卯:"乙",辰:"戊",巳:"丙",午:"丁",未:"己",申:"庚",酉:"辛",戌:"戊",亥:"壬"};
+  const STEM_ORDER = "甲乙丙丁戊己庚辛壬癸";
+  function tenGodOf(dayStem, otherStem){
+    const de = STEM_ELEM_MAP[dayStem], oe = STEM_ELEM_MAP[otherStem];
+    if (!de || !oe) return "";
+    const same = STEM_ORDER.indexOf(dayStem) % 2 === STEM_ORDER.indexOf(otherStem) % 2;
+    const gen = {木:"火",火:"土",土:"金",金:"水",水:"木"};
+    const ctrl = {木:"土",土:"水",水:"火",火:"金",金:"木"};
+    if (de === oe) return same ? "比肩" : "劫财";
+    if (gen[de] === oe) return same ? "食神" : "伤官";
+    if (ctrl[de] === oe) return same ? "偏财" : "正财";
+    if (ctrl[oe] === de) return same ? "七杀" : "正官";
+    return same ? "偏印" : "正印";
+  }
+  function elemCategory(dayElem, elem){
+    const gen = {木:"火",火:"土",土:"金",金:"水",水:"木"};
+    const ctrl = {木:"土",土:"水",水:"火",火:"金",金:"木"};
+    if (elem === dayElem) return "比劫";
+    if (gen[dayElem] === elem) return "食伤";
+    if (ctrl[dayElem] === elem) return "财";
+    if (ctrl[elem] === dayElem) return "官杀";
+    return "印";
+  }
+  function chartFactLines(pillars){
+    if (!Array.isArray(pillars) || pillars.length < 4) return [];
+    const dayStem = pillars[2][0], dayElem = STEM_ELEM_MAP[dayStem];
+    const monthBranch = pillars[1][1], mainStem = BRANCH_MAIN[monthBranch];
+    const monthGod = tenGodOf(dayStem, mainStem);
+    const mapText = ELEM_ORDER.map(e => e + "为" + elemCategory(dayElem, e)).join("、");
+    const stems = pillars.map((x, i) =>
+      ["年干","月干","日干","时干"][i] + x[0] + "（" + tenGodOf(dayStem, x[0]) + "）").join("、");
+    return [
+      "日主：" + dayStem + dayElem + "。十神-五行映射（以日主为准）：" + mapText + "。",
+      "月令" + monthBranch + "本气" + mainStem + "，对日主为" + monthGod
+        + "：格局先以月令本气十神立格，再论透干会支是否改格。",
+      "四柱透干：" + stems + "。"
+    ];
+  }
+  function validateAnswerFacts(text, pillars){
+    const t = String(text || ""), problems = [];
+    if (!Array.isArray(pillars) || pillars.length < 4)
+      return {ok: true, problems};
+    const dayStem = pillars[2][0], dayElem = STEM_ELEM_MAP[dayStem];
+    const catOf = label => ({比劫:"比劫",比肩:"比劫",劫财:"比劫",印:"印",正印:"印",
+      偏印:"印",食伤:"食伤",食神:"食伤",伤官:"食伤",财:"财",正财:"财",偏财:"财",
+      官杀:"官杀",正官:"官杀",七杀:"官杀"}[label] || label);
+    for (const m of t.matchAll(/([木火土金水])[（(](比劫|比肩|劫财|印|正印|偏印|食伤|食神|伤官|财|正财|偏财|官杀|正官|七杀)[）)]/g)) {
+      const want = elemCategory(dayElem, m[1]);
+      if (catOf(m[2]) !== want)
+        problems.push("十神五行映射错误：「" + m[1] + "（" + m[2] + "）」对日主"
+          + dayStem + dayElem + "应为" + want);
+    }
+    for (const m of t.matchAll(/(比劫|印|食伤|财|官杀)[（(]([木火土金水])[）)]/g)) {
+      const want = elemCategory(dayElem, m[2]);
+      if (m[1] !== want)
+        problems.push("十神五行映射错误：「" + m[1] + "（" + m[2] + "）」对日主"
+          + dayStem + dayElem + "应为" + want);
+    }
+    const monthGod = tenGodOf(dayStem, BRANCH_MAIN[pillars[1][1]]);
+    for (const m of t.matchAll(/(食神泄秀|食神|伤官|正财|偏财|正官|七杀|正印|偏印)格/g)) {
+      const claimed = m[1] === "食神泄秀" ? "食神" : m[1];
+      if (claimed !== monthGod && !/透干|会支|合化|改格|变格/.test(t))
+        problems.push("格局立格存疑：月令" + pillars[1][1] + "本气对日主为" + monthGod
+          + "，未列透干会支改格依据就定「" + m[0] + "」");
+    }
+    if (/用神|喜用/.test(t) && !/得令|得地|得势|判据|冲突|不确定/.test(t))
+      problems.push("旺衰用神未列得令/得地/得势判据与冲突，疑单指标定论");
+    return {ok: !problems.length, problems};
+  }
   function chartSummaryText(chart, title){
     if (!chart || !Array.isArray(chart.pillars) || !chart.pillars.length)
       return "（无命盘）";
     const lines = [];
     lines.push(title ? `【命盘：${title}】` : "【命盘】");
     lines.push(`四柱：${chart.pillars.join(" ")}（年、月、日、时）`);
+    chartFactLines(chart.pillars).forEach(l => lines.push(l));
     if (Array.isArray(chart.detail) && chart.detail.length){
       chart.detail.forEach(d => {
         const hidden = (Array.isArray(d.hidden) ? d.hidden : [])
@@ -192,7 +273,7 @@ const AI = (() => {
   }
   const DEEP_SECTIONS = [
     {key: "zonglun", title: "总论",
-      terms: "命局总论 格局 旺衰 用神 喜忌 月令 提纲",
+      terms: "综合实战断命 命局总论 格局 旺衰 用神 喜忌 月令 提纲",
       focus: "先定格局、旺衰与用神喜忌，给出命局总评与一生主线，后面各节都以此为纲。"},
     {key: "xingge", title: "性格心性",
       terms: "性格 心性 十神 日主 禀性 为人",
@@ -213,7 +294,7 @@ const AI = (() => {
       terms: "六亲 父母 兄弟 配偶 子女 祖上 姻亲",
       focus: "祖上父母兄弟引六亲上篇、配偶子女姻亲引六亲下篇，上/下篇证据分开引用、不可串引。"},
     {key: "yingqi", title: "应期大运",
-      terms: "大运 流年 应期 起运 运势 吉凶年份",
+      terms: "应期推断 大运 流年 应期 起运 流月 引动 吉凶年份",
       focus: "按大运十步逐段谈运势主题与关键年份应期，指出哪几步运最值得把握或留意。"}
   ];
   function buildDeepMessages(opts){
@@ -233,7 +314,7 @@ const AI = (() => {
       "【本节要求】",
       `只写「${section.title}」这一节，不要写其他节的内容；以「## ${section.title}」作为标题开头。`,
       `本节重点：${section.focus || ""}`,
-      "结论先行、大白话；分层标注【计算】命盘事实、【原文】典籍证据、【推断】你的判断，三层不混写；引用原文必须逐字复制上面给的证据并标《书名》与证据编号，不得改写冒充原文；查不到直接依据时明说「本地资料未检索到支持依据；典籍未查到直接依据，以下为推断」；本节内区分命盘事实、典籍证据、观点冲突与局限。",
+      "结论先行直断、大白话；五层区分【典籍原文】【古法要义】【流派解释】【命局推演】【综合判断】，并标【计算】命盘事实、【原文】典籍证据、【推断】你的判断；每节末尾给【把握：高/中/低】与反证/不成立条件；多流派分歧声明来源对照，不混派；引用原文必须逐字复制上面给的证据并标《书名》与证据编号，不得改写冒充原文；查不到直接依据时明说「本地资料未检索到支持依据；典籍未查到直接依据，以下为推断」；本节内区分命盘事实、典籍证据、观点冲突与局限。",
       "篇幅 300–600 字。"
     ].join("\n");
     return [{role: "system", content: SYSTEM_RULES}, {role: "user", content: user}];
@@ -242,7 +323,7 @@ const AI = (() => {
   function buildMcpInitialize(id){
     return {jsonrpc: "2.0", id: id == null ? 1 : id, method: "initialize",
       params: {protocolVersion: "2025-03-26", capabilities: {},
-        clientInfo: {name: "mowen-shuku", version: "4.1.1"}}};
+        clientInfo: {name: "mowen-shuku", version: "4.5.0"}}};
   }
   function buildMcpInitialized(){
     return {jsonrpc: "2.0", method: "notifications/initialized", params: {}};
@@ -343,10 +424,61 @@ const AI = (() => {
     return (conv && Array.isArray(conv.messages) ? conv.messages : [])
       .filter(m => m.status === "pending").length;
   }
+  function convDateText(conv){
+    const c = conv || {};
+    const cands = [c.createdAt, c.updatedAt, c.at];
+    if (Array.isArray(c.messages))
+      for (const m of c.messages) if (m) cands.push(m.at);
+    const idTs = /^c(\d{12,})$/.test(String(c.id || ""))
+      ? Number(String(c.id).slice(1)) : null;
+    cands.push(idTs);
+    for (const v of cands){
+      const n = typeof v === "number" ? v
+        : (typeof v === "string" && v.trim() ? Date.parse(v) : NaN);
+      if (isFinite(n) && n > 0){
+        const d = new Date(n);
+        if (!isNaN(d.getTime())) return d.toLocaleDateString("zh-CN");
+      }
+    }
+    return "日期未知";
+  }
+  function friendlyError(err){
+    let msg = String((err && err.message) || err || "").trim();
+    if (/Assignment to constant|is not defined|is not a function|Cannot read|Cannot set|undefined is not|null is not|Unexpected token|SyntaxError|TypeError|ReferenceError/i.test(msg))
+      return "作答时软件内部出了点问题，问题已保存，点「重新作答」再试；若反复出现请截图反馈。";
+    if (/Failed to fetch|NetworkError|network error|Load failed/i.test(msg))
+      return "网络连接失败，问题已保存，连上网点「重新作答」即可。";
+    if (/AbortError|The user aborted|signal is aborted/i.test(msg))
+      return "请求已中断，问题已保存，可重新作答。";
+    msg = msg.replace(/（详情：[^）]*问题已保存[^）]*）/g, "");
+    let seen = false;
+    msg = msg.replace(/问题已保存[，,]?/g, () => {
+      if (seen) return "";
+      seen = true; return "问题已保存，";
+    });
+    msg = msg.replace(/（\s*[，,、；;]?\s*可重新作答\s*）/g,
+      seen ? "可重新作答" : "（可重新作答）");
+    msg = msg.replace(/，{2,}/g, "，").replace(/（\s*）/g, "").trim();
+    if (msg && !/[\u4e00-\u9fff]/.test(msg))
+      return "作答没成功，问题已保存，点「重新作答」再试；若反复出现请截图反馈。";
+    return msg || "作答没成功，问题已保存，可重新作答。";
+  }
+  function retryDelaysMs(result){
+    const r = result || {};
+    const code = Number(r.status) || 0;
+    if (code === 429) return [20000, 45000, 90000];
+    if (code >= 500 && code < 600) return [10000, 30000];
+    if (r.errorKind === "timeout" || r.errorKind === "connect"
+        || r.errorKind === "dns") return [5000];
+    return [];
+  }
   function classifyNetError(result){
     const r = result || {};
     if (r.ok) return {message: "请求成功。", retryable: false};
-    const detail = r.error ? `（详情：${trunc(String(r.error).trim(), 120)}）` : "";
+    const rawDetail = String(r.error || "").trim();
+    const detail = rawDetail && !rawDetail.includes("问题已保存")
+      && !/^(请求超时|连不上网络|请求失败|安全连接校验失败)/.test(rawDetail)
+      ? `（详情：${trunc(rawDetail, 120)}）` : "";
     switch (r.errorKind){
       case "offline":
         return {message: `现在没连上网。下一步：检查网络或 VPN 是否连通，连上后点重试。本地查典与排盘不受影响。${detail}`, retryable: true};
@@ -377,7 +509,8 @@ const AI = (() => {
     buildAskMessages, chartSummaryText, DEEP_SECTIONS, buildDeepMessages,
     LINGSHU_URL, buildMcpInitialize, buildMcpInitialized, buildMcpToolCall, parseMcpResponse,
     newConversation, appendPending, applyAnswer, applyFailure, applyPending,
-    markInterrupted, pendingCount, classifyNetError};
+    markInterrupted, pendingCount, classifyNetError,
+    convDateText, friendlyError, retryDelaysMs, tenGodOf, chartFactLines, validateAnswerFacts};
 })();
 if (typeof module !== "undefined" && module.exports) module.exports = AI;
 if (typeof window !== "undefined") window.AI = AI;

@@ -362,17 +362,25 @@ const RESEARCH = (() => {
     const t = str(text), ev = arr(evidence), o = opts || {};
     const extra = str(o.extraText || "");
     const norm = s => str(s).replace(/[\s，。；：、,.!?！？「」『』“”"'《》()（）·—-]/g, "");
-    const corpus = norm(ev.map(e => str(e && e.text)).join("\n") + "\n" + extra);
+    const segments = ev.map(e => norm(e && e.text));
+    if (extra.trim()) segments.push(norm(extra));
     const knownIds = new Set(ev.map(e => e.evidence_id || evidenceId(e.book_id || "", e.block_id)));
     const citedIds = [...t.matchAll(/ev:b\d{3}:\d+/g)].map(m => m[0]);
     const unknownIds = citedIds.filter(id => !knownIds.has(id) && !extra.includes(id));
     const knownTitles = new Set(ev.map(e => e.title).filter(Boolean));
     const citedTitles = [...t.matchAll(/《([^》]{2,40})》/g)].map(m => m[1]);
     const unknownTitles = citedTitles.filter(x => !knownTitles.has(x)
-      && ![...knownTitles].some(k => k.includes(x) || x.includes(k))
-      && !extra.includes("《" + x + "》") && !extra.includes(x));
-    const quotes = [...t.matchAll(/[「『“]([^」』”]{6,200})[」』”]/g)].map(m => m[1]);
-    const unverifiedQuotes = quotes.filter(q => !corpus.includes(norm(q)));
+      && !extra.includes("《" + x + "》"));
+    const byId = new Map(ev.map(e =>
+      [e.evidence_id || evidenceId(e.book_id || "", e.block_id), e.title]));
+    const titlesFromIds = new Set(citedIds.map(id => byId.get(id)).filter(Boolean));
+    const pairMismatch = (citedIds.length && citedTitles.length)
+      ? citedTitles.filter(x => knownTitles.has(x) && !titlesFromIds.has(x)
+          && !extra.includes("《" + x + "》")) : [];
+    const quotes = [...t.matchAll(/[「『“"]([^」』”"]{6,200})[」』”"]/g)].map(m => m[1])
+      .concat([...t.matchAll(/【原文】[：:]?\s*([^【\n《「『“]{6,200})/g)].map(m => m[1]));
+    const unverifiedQuotes = quotes.filter(q =>
+      !segments.some(seg => seg.includes(norm(q))));
     const pages = [...t.matchAll(/第\s*\d+\s*页/g)].map(m => m[0].replace(/\s/g, ""));
     const unverifiedPages = pages.filter(p => !extra.replace(/\s/g, "").includes(p)
       && !ev.some(e => str(e && e.text).replace(/\s/g, "").includes(p)));
@@ -380,6 +388,7 @@ const RESEARCH = (() => {
     const problems = [];
     if (unknownIds.length) problems.push("证据编号不在所给证据中：" + unknownIds.join("、"));
     if (unknownTitles.length) problems.push("书名无出处：" + unknownTitles.map(x => "《" + x + "》").join("、"));
+    if (pairMismatch.length) problems.push("证据编号与书名对不上：" + pairMismatch.map(x => "《" + x + "》").join("、"));
     if (unverifiedQuotes.length) problems.push("引文在证据原文中查不到（疑似编造或改写）：" +
       unverifiedQuotes.map(q => "「" + q.slice(0, 30) + "」").join("、"));
     if (unverifiedPages.length) problems.push("页码无出处：" + unverifiedPages.join("、"));
@@ -425,7 +434,9 @@ const RESEARCH = (() => {
   function researchPromptRules(){
     return [
       "回答按此结构组织（可合并小节但不得缺项）：问题界定 / 命盘事实 / 采用规则 / 典籍证据 / 观点冲突 / 推理摘要 / 结论 / 局限与待核查。",
-      "结果分层标注：排盘算出的事实标【计算】，典籍原文标【原文】并带《书名》与证据编号（如 ev:b001:12），你的判断标【推断】；三层不得混写，推断不得冒充原文或计算结果。",
+      "五层区分：【典籍原文】【古法要义】【流派解释】【命局推演】【综合判断】，排盘事实标【计算】，典籍原文标【原文】带《书名》，推演判断标【推断】与证据编号（如 ev:b001:12）；层与层不混写，推断不得冒充原文或计算结果。",
+      "直断与把握：结论先行，能给方向/数量倾向/应期就给，多结果比较成立条件；重要判断标【把握：高/中/低】并列反证与不成立条件；多流派声明来源独立推演再对照，不混派；不预设禁区，生育婚姻财富事业学业官非疾病类象寿元均可推演，现实专业边界简洁一句。",
+      "典籍优先序：应期问题优先《八字应期推断总典》（第65篇），综合断命优先《八字综合实战断命总典》（第66篇）；本库六十六篇。",
       "引文必须逐字复制所给证据原文，不得改写、缩写或凭记忆补写后加引号冒充原文；只能引所给证据里出现过的书名、编号与原文。",
       "没有证据支撑时明说「本地资料未检索到支持依据，以下为推断」，不得编造引文、出处、页码；查不到就说查不到。",
       "格局、旺衰、用神存在流派分歧时列不同判据与冲突，不伪装成确定事实，不单指标定论。",
@@ -530,19 +541,32 @@ const RESEARCH = (() => {
             next[k] = mergeArray(cur[k], value[k], k, s);
         });
         if (isObj(value.settings)
-            && (s === "replace" || s === "overwrite" || !cur.settings))
+            && (s === "replace" || s === "overwrite" || !cur.settings
+                || !Object.keys(cur.settings).length))
           next.settings = clone(value.settings);
+        else if (isObj(value.settings) && s === "merge")
+          next.settings = {...clone(value.settings), ...cur.settings};
         if (field === "research" && isObj(value.conclusions)){
-          if (s === "replace") next.conclusions = clone(value.conclusions);
+          if (s === "replace" || s === "overwrite")
+            next.conclusions = clone(value.conclusions);
           else if (s !== "skipExisting")
             next.conclusions = {...(cur.conclusions || {}),
               ...Object.fromEntries(Object.entries(value.conclusions)
                 .filter(([k]) => !(cur.conclusions || {})[k]))};
         }
+        if (s === "replace") {
+          arrays.forEach(k => { if (!Array.isArray(value[k])) next[k] = []; });
+          if (!isObj(value.settings)) next.settings = {};
+          if (field === "research" && !isObj(value.conclusions)) next.conclusions = {};
+        }
         out[field] = next;
       } else if (ARRAY_FIELDS.includes(field)){
         if (Array.isArray(value)) out[field] = mergeArray(out[field], value, field, s);
-      } else if (s === "replace" || s === "overwrite" || out[field] == null){
+      } else if (s === "replace" || s === "overwrite" || out[field] == null
+          || (field === "askMode" && out[field] === "local")
+          || (field === "settings" && isObj(out[field])
+              && out[field].theme === "light" && out[field].font === 18
+              && out[field].paper === "xuan")){
         out[field] = clone(value);
       }
     });
@@ -586,7 +610,7 @@ const RESEARCH = (() => {
     const checksum = {algo: "SHA-256", value: sha256Hex(canonicalJson(
       {app: "莫问小馆", encrypted: true, version: 3, crypto: cryptoMeta, data: dataB64}))};
     return {app: "莫问小馆", encrypted: true, version: 3, vault: "excluded",
-      exportedAt: new Date(o.at || Date.now()).toISOString(),
+      exportedAt: (isNaN(new Date(o.at).getTime()) ? new Date() : new Date(o.at)).toISOString(),
       crypto: cryptoMeta,
       note: "加密备份：口令丢失无法恢复；不含任何 API 密钥。",
       data: dataB64, checksum};
@@ -636,9 +660,12 @@ const RESEARCH = (() => {
     all: {label: "清除全部本地数据",
       keys: ["favs", "progress", "reports", "chats", "userNotes", "userBooks",
         "qaHistory", "askHist", "searchHist", "lastBirth", "lastPillars",
-        "pendingChartContext", "activeChatId",
+        "pendingChartContext", "activeChatId", "keyMeta", "theme", "font",
+        "paper", "askMode", "lastView",
         KEYS.profiles, KEYS.reports, KEYS.notes, KEYS.topics, KEYS.conclusions,
-        "mw4.projects", "mw4.basket", "mw4.termFavs", "mw4.feedback", "mw4.diag"]}
+        KEYS.settings, KEYS.rollback,
+        "mw4.projects", "mw4.basket", "mw4.termFavs", "mw4.feedback", "mw4.diag",
+        "mw4.settings", "mw4.rollback"]}
   };
   const REPORT_SECTIONS = ["基本资料", "排盘参数", "命盘结构", "研究问题",
     "证据摘录", "分析", "反证与争议", "结论", "参考来源"];
@@ -691,6 +718,12 @@ const RESEARCH = (() => {
       return t;
     };
     Object.keys(r.sections || {}).forEach(k => { r.sections[k] = scrub(r.sections[k]); });
+    if (Array.isArray(r.evidence)) r.evidence = r.evidence.map(e =>
+      isObj(e) ? {...e, text: scrub(e.text)} : e);
+    if (Array.isArray(r.versions)) r.versions = r.versions.map(v =>
+      isObj(v) && isObj(v.snapshot)
+        ? {...v, snapshot: Object.fromEntries(
+            Object.entries(v.snapshot).map(([k, x]) => [k, scrub(x)]))} : v);
     if (o.removeName && o.name) r.title = r.title.split(o.name).join("（已脱敏）");
     r.redacted = true;
     return r;
@@ -698,8 +731,8 @@ const RESEARCH = (() => {
   function reportToText(report){
     const r = report || {};
     const lines = [r.title || "研究报告",
-      `状态：${{draft: "草稿", done: "已完成", archived: "已归档"}[r.status] || r.status || "草稿"}`,
-      `更新：${new Date(r.updatedAt || Date.now()).toISOString().slice(0, 10)}`, ""];
+      `状态：${{draft: "草稿", done: "已完成", archived: "已归档"}[r.status] || "草稿"}`,
+      `更新：${(isNaN(new Date(r.updatedAt).getTime()) ? new Date() : new Date(r.updatedAt)).toISOString().slice(0, 10)}`, ""];
     REPORT_SECTIONS.forEach(name => {
       lines.push("## " + name);
       lines.push(str(r.sections && r.sections[name]) || "（未填写）");
@@ -731,6 +764,7 @@ const RESEARCH = (() => {
   const escHtml = s => str(s).replace(/[&<>"']/g,
     c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
   function markdownToHtml(md){
+    if (typeof window !== "undefined" && window.MD42) return window.MD42.render(md);
     const lines = str(md).split(/\r?\n/);
     const inline = s => escHtml(s)
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")

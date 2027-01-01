@@ -83,9 +83,11 @@ const REPORT_EXPORT = (() => {
       const sec = deep[k];
       if (!sec || sec.status !== "done" || !sec.text) return;
       const meta = order.find(s => s.key === k);
-      doc.sections.push({heading: meta ? meta.title : k, body: sec.text,
+      doc.sections.push({heading: meta ? meta.title : k,
+        body: sec.text + (sec.note ? "\n（" + sec.note + "）" : ""),
         evidence: arr(sec.evidence).map(e =>
-          ({title: e.title || "", text: e.text || ""}))});
+          ({title: e.title || "", text: e.text || "",
+            evidence_id: e.evidence_id || ""}))});
     });
     arr(report.spaceSections).forEach(s => {
       if (s && (s.heading || s.body))
@@ -95,7 +97,7 @@ const REPORT_EXPORT = (() => {
     if (arr(sr.citations).length && !doc.sections.some(s => s.evidence.length))
       doc.sections.push({heading: "引用出处", body: "",
         evidence: sr.citations.map(c => ({title: c.bookTitle || c.title || "",
-          text: c.excerpt || c.text || ""}))});
+          text: c.excerpt || c.text || "", evidence_id: c.evidence_id || ""}))});
     return doc;
   }
   function docToText(doc){
@@ -125,7 +127,7 @@ const REPORT_EXPORT = (() => {
       lines.push("## " + s.heading);
       if (s.body) lines.push(s.body);
       arr(s.evidence).forEach(e => lines.push(
-        "  出自《" + e.title + "》：" + e.text));
+        "  出自《" + e.title + "》" + (e.evidence_id ? " " + e.evidence_id : "") + "：" + e.text));
       lines.push("");
     });
     lines.push("— " + doc.footer + " —");

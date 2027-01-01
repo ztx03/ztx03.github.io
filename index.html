@@ -56,7 +56,7 @@
       <div class="form-grid">
         <label>证据来源
           <select id="ask-mode">
-            <option value="local">本库六十五篇</option>
+            <option value="local">本库六十六篇</option>
             <option value="dual">双库（本库＋灵枢）</option>
             <option value="lingshu">灵枢原典</option>
           </select>
@@ -88,8 +88,8 @@
       <div id="chat-history"></div>
     </div>
     <div class="card">
-      <h2>双库典籍检索</h2>
-      <p class="hint">输入问题或关键词，在六十五篇典籍中查原文证据并标明出处；联网问命默认再叠加问灵枢双库对照，不编造。</p>
+      <h2>典籍查典（本库）</h2>
+      <p class="hint">输入问题或关键词，在六十六篇典籍中查原文证据并标明出处；联网问命可叠加问灵枢双库对照，引用会做出处校验并标注推断。</p>
       <label class="sr" for="ask-input">你的问题</label>
       <textarea id="ask-input" rows="3" placeholder="例如：子午冲在冬月怎么断…"></textarea>
       <button id="btn-ask" class="primary">查典</button>
@@ -186,7 +186,7 @@
     <div class="card">
       <label class="sr" for="search-input">全文检索</label>
       <div class="search-wrap">
-        <input id="search-input" type="search" placeholder="检索六十五篇原文…" autocomplete="off" enterkeyhint="search">
+        <input id="search-input" type="search" placeholder="检索六十六篇原文…" autocomplete="off" enterkeyhint="search">
         <button id="btn-search-clear" class="search-clear" aria-label="清除检索词">×</button>
       </div>
       <div class="form-grid">
@@ -203,7 +203,7 @@
       <div id="search-expanded" class="hint" aria-live="polite"></div>
       <p class="hint">精确词组用引号，如「子午冲」；多词空格分隔。</p>
       <div id="search-hist" class="hist-chips" aria-label="检索历史"></div>
-      <div id="search-status" class="hint" aria-live="polite">输入关键词，双库秒查，点结果跳到原文段落。</div>
+      <div id="search-status" class="hint" aria-live="polite">输入关键词，在本库六十六篇中检索，点结果跳到原文段落。</div>
     </div>
     <div id="mw4-search-extra"></div>
     <div id="search-results"></div>
@@ -254,7 +254,7 @@
       </div>
       <div id="key-status" aria-live="polite"></div>
       <h3 class="sub-h">问灵枢密钥（可选）</h3>
-      <p class="hint">想用双库/灵枢证据时再填：粘贴你自己的问灵枢密钥，加密存本机；不填就只用本库六十五篇，不影响问命。</p>
+      <p class="hint">想用双库/灵枢证据时再填：粘贴你自己的问灵枢密钥，加密存本机；不填就只用本库六十六篇，不影响问命。</p>
       <label class="setting">灵枢密钥<input id="lingshu-secret" type="password" placeholder="粘贴问灵枢密钥…" autocomplete="off" spellcheck="false"></label>
       <div class="row">
         <button id="btn-lingshu-save" class="ghost">保存灵枢密钥</button>
@@ -285,6 +285,12 @@
       <div id="rreport-list"></div>
       <div id="rreport-editor"></div>
     </div>
+    <div class="card" id="glossary-card">
+      <h2>术语词典</h2>
+      <p class="hint">通行概念释义，流派差异以典籍原文为准；未逐条校对者已明示。</p>
+      <input id="glossary-search" type="search" placeholder="搜术语，如 月令 / 用神…" autocomplete="off" aria-label="搜索术语">
+      <div id="glossary-list"></div>
+    </div>
     <div class="card">
       <h2>段落收藏</h2>
       <div id="fav-list"></div>
@@ -314,18 +320,20 @@
       <div class="row">
         <button id="btn-rollback" class="ghost">恢复到上次导入前</button>
       </div>
+      <div class="danger-zone">
       <h3 class="sub-h">分级清除（二次确认）</h3>
-      <p class="hint">清除全部只清本机用户数据，不删典籍资源、不清密钥槽；密钥在上方单独清除。</p>
+      <p class="hint">清除全部只清本机用户数据，不删典籍资源、不清密钥槽；密钥在上方单独清除。清除前建议先导出备份。</p>
       <div class="row">
-        <button id="btn-clear-chats" class="ghost">清除 AI 对话</button>
-        <button id="btn-clear-all" class="ghost">清除全部本地数据</button>
+        <button id="btn-clear-chats" class="ghost btn-danger">清除 AI 对话</button>
+        <button id="btn-clear-all" class="ghost btn-danger">清除全部本地数据</button>
+      </div>
       </div>
       <div id="backup-preview" aria-live="polite"></div>
       <div id="backup-status" aria-live="polite"></div>
     </div>
     <div class="card">
       <h2>关于</h2>
-      <p class="hint" id="about-text">莫问小馆 · 4.1.1 正式版</p>
+      <p class="hint" id="about-text">莫问小馆 · 4.5.0 正式版</p>
     </div>
   </section>
 
@@ -366,6 +374,8 @@
 <script src="backup.js"></script>
 <script src="report-export.js"></script>
 <script src="research.js"></script>
+<script src="md42.js"></script>
+<script src="glossary42.js"></script>
 <script src="local4.js"></script>
 <script src="vault.js"></script>
 <script src="license.js"></script>

@@ -367,7 +367,7 @@ const BACKUP = (() => {
   }
   function toApkFormat(state, opts){
     opts = opts || {};
-    const out = {app: "莫问小馆", version: 3, exportedAt: iso(opts.now || Date.now()),
+    const out = {app: "莫问小馆", version: 3, kbVersion: "kb66-2027-01-01", exportedAt: iso(opts.now || Date.now()),
       note: "莫问小馆完整备份，不含密钥；含命盘与问答原文，请妥善保管。",
       favs: arr(state.favs), progress: state.progress || null,
       askHist: arr(state.askHist), lastPillars: state.lastPillars || null,
@@ -382,7 +382,7 @@ const BACKUP = (() => {
     return out;
   }
   const APK_ARRAY_FIELDS = ["favs","askHist","reports","chats","userBooks","userNotes","qaHistory"];
-  const APK_OBJECT_FIELDS = ["progress","lastPillars","lastBirth","settings","research","local4"];
+  const APK_OBJECT_FIELDS = ["progress","lastBirth","settings","research","local4"];
   function validateApkBackup(data){
     if (data.version !== undefined
         && (!Number.isInteger(data.version) || data.version < 1))
@@ -397,6 +397,10 @@ const BACKUP = (() => {
       if (data[f] !== undefined && data[f] !== null && !isObj(data[f]))
         throw new Error("备份字段「" + f + "」类型损坏（应为对象），已取消导入，本机数据未动。");
     });
+    if (data.lastPillars !== undefined && data.lastPillars !== null
+        && (!Array.isArray(data.lastPillars) || data.lastPillars.length > 4
+            || data.lastPillars.some(x => typeof x !== "string" || x.length > 4)))
+      throw new Error("备份字段「lastPillars」类型损坏（应为四柱数组），已取消导入，本机数据未动。");
     if (data.askMode !== undefined && data.askMode !== null
         && typeof data.askMode !== "string")
       throw new Error("备份字段「askMode」类型损坏，已取消导入，本机数据未动。");
@@ -468,16 +472,30 @@ const BACKUP = (() => {
       arr(patch.chats).forEach(c => arr(c.messages).forEach(m => {
         if (m.status === "pending") m.status = "interrupted";
       }));
+      const cleanSub = (obj, keys) => { if (!isObj(obj)) return;
+        keys.forEach(k => { if (Array.isArray(obj[k])) {
+          const before = obj[k].length;
+          obj[k] = obj[k].filter(isObj);
+          if (obj[k].length !== before) {
+            skipped[k] = (skipped[k] || 0) + before - obj[k].length;
+            warnings.push("有 " + (before - obj[k].length) + " 条「" + k + "」记录损坏已跳过。");
+          } } }); };
+      cleanSub(patch.research, ["profiles","reports","notes","topics"]);
+      cleanSub(patch.local4, ["projects","basket","termFavs","feedback"]);
       arr(patch.reports).forEach(r => {
-        if (r.deep && r.deep.sections)
+        if (!Array.isArray(r.pillars)) r.pillars = [];
+        r.pillars = r.pillars.filter(x => typeof x === "string").slice(0, 4);
+        if (r.deep && isObj(r.deep.sections))
           Object.values(r.deep.sections).forEach(s => {
-            if (s.status === "pending") s.status = "interrupted";
+            if (isObj(s) && s.status === "pending") s.status = "interrupted";
           });
+        else if (r.deep) r.deep = {sections: {}, updatedAt: r.updatedAt || null};
       });
+      arr(patch.chats).forEach(c => { c.messages = arr(c.messages).filter(isObj); });
       if (!Object.keys(patch).length) throw new Error("备份里没有可导入的数据");
       return {kind: "apk", version: data.version || 1, patch, counts,
         skipped, warnings, checksum: checksumState,
-        exportedAt: data.exportedAt || null};
+        exportedAt: data.exportedAt || null, kbVersion: data.kbVersion || null};
     }
     if (data.app === "八字命理书库" || Array.isArray(data.userBooks)
         || Array.isArray(data.analyses) || Array.isArray(data.aiSessions)){
@@ -489,7 +507,7 @@ const BACKUP = (() => {
       warnings.push("段落收藏与阅读进度位置按两边段落口径比例换算，摘录原文保留。");
       return {kind: "space", version: data.version || 2, patch, counts,
         skipped, warnings, checksum: checksumState,
-        exportedAt: data.exportedAt || null};
+        exportedAt: data.exportedAt || null, kbVersion: data.kbVersion || null};
     }
     throw new Error("这不是莫问小馆或空间版书库的备份文件，本机数据未动。");
   }
