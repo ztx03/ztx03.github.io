@@ -18,7 +18,7 @@ function tenGod(dayStem, otherStem){
   if (GEN[oe] === de) return same ? "偏印" : "正印";
   return "";
 }
-function validPillar(s){ return typeof s === "string" && s.length === 2 && STEMS.includes(s[0]) && BRANCHES.includes(s[1]); }
+function validPillar(s){ return typeof s === "string" && s.length === 2 && STEMS.includes(s[0]) && BRANCHES.includes(s[1]) && STEMS.indexOf(s[0]) % 2 === BRANCHES.indexOf(s[1]) % 2; }
 function parsePillarsFromText(text){
   const found = [];
   const re = new RegExp("[" + STEMS + "][" + BRANCHES + "]", "g");
@@ -53,11 +53,12 @@ function askEvidence(index, question, limit){
   const stop = new Set(["什么","怎么","如何","为什么","是不是","有没有","可以","一个","这个","那个","请问","帮我","看看"]);
   stop.forEach(s => terms.delete(s));
   if (!terms.size) return [];
+  const termList = [...terms].sort((a, b) => b.length - a.length).slice(0, 40);
   const scored = [];
   for (let i = 0; i < index.length; i++){
     const e = index[i], text = e[2];
     let score = 0, hits = 0;
-    terms.forEach(t => {
+    termList.forEach(t => {
       let from = 0, c = 0;
       while (true){ const p = text.indexOf(t, from); if (p < 0) break; c++; from = p + t.length; if (c >= 5) break; }
       if (c){ hits++; score += c * (t.length >= 4 ? 6 : t.length === 3 ? 3 : 1); }
@@ -81,15 +82,21 @@ if (typeof module !== "undefined" && module.exports){
 }
 if (typeof document !== "undefined"){
 const bridge = (typeof window !== "undefined" && window.AndroidBridge) ? window.AndroidBridge : null;
+const storeCache = new Map();
 const store = {
   get(k, d){
+    if (storeCache.has(k)) return storeCache.get(k);
     try {
-      if (bridge && bridge.getPref){ const v = bridge.getPref(k); return v ? JSON.parse(v) : d; }
-      const v = localStorage.getItem("mw." + k); return v === null ? d : JSON.parse(v);
+      let v;
+      if (bridge && bridge.getPref){ const raw = bridge.getPref(k); v = raw ? JSON.parse(raw) : d; }
+      else { const raw = localStorage.getItem("mw." + k); v = raw === null ? d : JSON.parse(raw); }
+      storeCache.set(k, v);
+      return v;
     } catch(e){ return d; }
   },
   set(k, v){
     try {
+      storeCache.set(k, v);
       if (bridge && bridge.setPref){ bridge.setPref(k, JSON.stringify(v)); return true; }
       localStorage.setItem("mw." + k, JSON.stringify(v));
       return true;
@@ -97,6 +104,13 @@ const store = {
       setTimeout(() => toast("保存失败：本机存储空间可能不足，数据未写入"), 0);
       return false;
     }
+  },
+  remove(k){
+    storeCache.delete(k);
+    try {
+      if (bridge && bridge.setPref) bridge.setPref(k, "");
+      else localStorage.removeItem("mw." + k);
+    } catch(e){}
   }
 };
 let toastTimer = null;
@@ -214,8 +228,8 @@ async function loadBook(id){
   return book;
 }
 function blockHtml(blk, idx, bookId){
-  const favs = store.get("favs", []);
-  const isFav = favs.some(f => f.bookId === bookId && f.block === idx);
+  const isFav = reader && reader.favSet ? reader.favSet.has(idx)
+    : store.get("favs", []).some(f => f.bookId === bookId && f.block === idx);
   const favBtn = `<button class="fav${isFav ? " on" : ""}" data-fav="${idx}" aria-label="${isFav ? "取消收藏" : "收藏"}这一段">${isFav ? "★" : "☆"}</button>`
     + `<button class="fav excerpt-btn" data-excerpt-block="${idx}" aria-label="把这一段加入研究专题" title="加入专题">＋</button>`
     + `<button class="fav basket-btn" data-basket-block="${idx}" aria-label="把这一段加入引用篮" title="加入引用篮">篮</button>`;
@@ -231,17 +245,20 @@ function blockHtml(blk, idx, bookId){
   }
   return `<div class="blk" id="blk-${idx}">${favBtn}<p>${esc(blk.x)}</p></div>`;
 }
+let openBookSeq = 0;
 async function openBook(id, targetBlock){
   if (!FORMAL.guard("阅读典籍正文")) return;
+  const seq = ++openBookSeq;
+  targetBlock = Math.max(0, Math.floor(Number(targetBlock) || 0));
   try {
     const book = await loadBook(id);
-    reader = {book, rendered: 0};
+    if (seq !== openBookSeq) return;
+    targetBlock = Math.min(targetBlock, Math.max(0, book.blocks.length - 1));
+    reader = {book, rendered: 0,
+      favSet: new Set(store.get("favs", []).filter(f => f.bookId === id).map(f => f.block))};
     $("#reader-title").textContent = book.title;
     $("#toc").hidden = true;
-    $("#toc").innerHTML = book.headings.length
-      ? book.headings.map(h => `<button class="l${h.l}" data-go="${h.i}">${esc(h.x)}</button>`).join("")
-      : `<p class="hint">这篇没有分章标题。</p>`;
-    $$("#toc button").forEach(b => b.addEventListener("click", () => { $("#toc").hidden = true; gotoBlock(+b.dataset.go); }));
+    $("#toc").innerHTML = ""; reader.tocRendered = false;
     const body = $("#reader-body");
     body.dataset.paper = store.get("paper", "xuan");
     body.innerHTML = "";
@@ -249,7 +266,7 @@ async function openBook(id, targetBlock){
     renderMore(Math.max(targetBlock + 40, 140));
     if (targetBlock > 0) setTimeout(() => gotoBlock(targetBlock, true), 60);
     $("#reader-foot").textContent = `${book.cat} · 共 ${book.blocks.length} 段 · 点 ☆ 收藏段落`;
-  } catch(e){ toast(e.message || "打开失败，请重试"); }
+  } catch(e){ toast(AI.friendlyError(e)); }
 }
 function renderMore(upto){
   if (!reader) return;
@@ -260,7 +277,6 @@ function renderMore(upto){
   if (html){
     const tmp = document.createElement("div"); tmp.innerHTML = html;
     while (tmp.firstChild) body.appendChild(tmp.firstChild);
-    bindFavs(body); bindExcerptBlocks(body); bindBasketBlocks(body);
   }
   reader.rendered = end;
   let sentinel = $("#reader-sentinel");
@@ -323,18 +339,60 @@ function bindFavs(root){
       const idx = +btn.dataset.fav, book = reader.book, blk = book.blocks[idx];
       let favs = store.get("favs", []);
       const at = favs.findIndex(f => f.bookId === book.id && f.block === idx);
-      if (at >= 0){ favs.splice(at, 1); btn.textContent = "☆"; btn.classList.remove("on"); toast("已取消收藏"); }
+      if (at >= 0){ favs.splice(at, 1); if (reader.favSet) reader.favSet.delete(idx); btn.textContent = "☆"; btn.classList.remove("on"); toast("已取消收藏"); }
       else {
         const text = blk.t === "tbl" ? blk.rows.map(r => r.map(c => c.x).join(" ")).join(" ").slice(0, 120) : blk.x.slice(0, 120);
-        favs.unshift({bookId: book.id, title: book.title, block: idx, text});
+        favs.unshift({bookId: book.id, title: book.title, block: idx, text, at: Date.now()}); if (reader.favSet) reader.favSet.add(idx);
         btn.textContent = "★"; btn.classList.add("on"); toast("已收藏这一段");
       }
       store.set("favs", favs); renderFavs();
     });
   });
 }
+$("#reader-body").addEventListener("click", ev => {
+  const fav = ev.target.closest("[data-fav]");
+  const ex = ev.target.closest("[data-excerpt-block]");
+  const bk = ev.target.closest("[data-basket-block]");
+  const root = document.createElement("div");
+  if (fav){ root.appendChild(fav.cloneNode(true)); }
+  const btn = fav || ex || bk;
+  if (!btn || !reader) return;
+  ev.stopPropagation();
+  const idx = +(btn.dataset.fav ?? btn.dataset.excerptBlock ?? btn.dataset.basketBlock);
+  const book = reader.book, blk = book.blocks[idx];
+  if (!blk) return;
+  if (fav){
+    let favs = store.get("favs", []);
+    const at = favs.findIndex(f => f.bookId === book.id && f.block === idx);
+    if (at >= 0){ favs.splice(at, 1); reader.favSet.delete(idx); btn.textContent = "☆"; btn.classList.remove("on"); toast("已取消收藏"); }
+    else {
+      const text = blk.t === "tbl" ? blk.rows.map(r => r.map(c => c.x).join(" ")).join(" ").slice(0, 120) : String(blk.x || "").slice(0, 120);
+      favs.unshift({bookId: book.id, title: book.title, block: idx, text, at: Date.now()});
+      reader.favSet.add(idx); btn.textContent = "★"; btn.classList.add("on"); toast("已收藏这一段");
+    }
+    store.set("favs", favs); renderFavs();
+  } else if (ex){
+    const text = blk.t === "tbl" ? blk.rows.map(r => r.map(c => c.x).join(" ")).join(" ").slice(0, 400) : String(blk.x || "").slice(0, 400);
+    addExcerptToFirstTopic({evidence_id: RESEARCH.evidenceId(book.id, idx),
+      book_id: book.id, block_id: idx, title: book.title, cat: book.cat, text, sourceType: "本地典籍"});
+  } else if (bk){
+    const text = blk.t === "tbl" ? blk.rows.map(r => r.map(c => c.x).join(" ")).join(" ").slice(0, 600) : String(blk.x || "").slice(0, 600);
+    addToBasket({evidence_id: RESEARCH.evidenceId(book.id, idx),
+      book_id: book.id, block_id: idx, title: book.title, cat: book.cat, text, sourceType: "本地典籍"});
+  }
+});
 $("#btn-reader-back").addEventListener("click", () => { renderLibrary(); showView("library"); });
-$("#btn-toc").addEventListener("click", () => { $("#toc").hidden = !$("#toc").hidden; });
+$("#btn-toc").addEventListener("click", () => {
+  const toc = $("#toc");
+  if (reader && !reader.tocRendered){
+    reader.tocRendered = true;
+    toc.innerHTML = reader.book.headings.length
+      ? reader.book.headings.map(h => `<button class="l${h.l}" data-go="${h.i}">${esc(h.x)}</button>`).join("")
+      : `<p class="hint">这篇没有分章标题。</p>`;
+    $$("#toc button").forEach(b => b.addEventListener("click", () => { toc.hidden = true; gotoBlock(+b.dataset.go); }));
+  }
+  toc.hidden = !toc.hidden;
+});
 $$("#reader-tools [data-paper]").forEach(b => b.addEventListener("click", () => {
   store.set("paper", b.dataset.paper); applySettings();
   toast("纸色已切换，阅读位置不变");
@@ -390,6 +448,7 @@ function snippet(text, q){
   let html = esc(seg); for (const term of String(q).split(/\s+/).filter(Boolean)) html = html.split(esc(term)).join("<mark>" + esc(term) + "</mark>"); return (start > 0 ? "…" : "") + html + "…";
 }
 let searchTimer = null;
+let searchSeq = 0;
 const searchCache = new Map();
 function renderSearchHist(){
   const hist = store.get("searchHist", []);
@@ -411,16 +470,17 @@ function populateSearchFilters(){
 }
 async function runSearch(){
   if (!FORMAL.isUnlocked()){ $("#search-status").textContent = "典籍未授权：解锁后可全文检索，未授权可浏览目录与简介。"; $("#search-results").innerHTML = ""; return; }
+  const seq = ++searchSeq;
   const q=$("#search-input").value.trim();
   $("#btn-search-clear").classList.toggle("show", !!$("#search-input").value);
   if(!q){ $("#search-results").innerHTML=""; $("#search-expanded").textContent="";
-    $("#search-status").textContent="输入关键词，双库秒查，点结果跳到原文段落。"; renderSearchHist(); return; }
+    $("#search-status").textContent="输入关键词，在本库六十六篇中检索，点结果跳到原文段落。"; renderSearchHist(); return; }
   $("#search-status").textContent="检索中…";
   try{
-    const idx=await loadIndex(); const t0=performance.now();
+    const idx=await loadIndex(); if (seq !== searchSeq) return; const t0=performance.now();
     const opts={cat:$("#search-cat").value||"",bookId:$("#search-book").value||"",
       sort:$("#search-sort").value,mode:$("#search-mode").value,
-      synonyms:$("#search-synonyms").checked,limit:300,at:Date.now()};
+      synonyms:$("#search-synonyms").checked,limit:300};
     const cacheKey=q+"|"+JSON.stringify(opts);
     let found=searchCache.get(cacheKey);
     if(!found){ found=RESEARCH.searchEvidence(idx,CATALOG,q,opts);
@@ -435,10 +495,14 @@ async function runSearch(){
     mw4Timings.lastSearchMs = ms; diagLog("search", "检索完成", ms);
     $("#search-status").textContent=hits.length
       ? `找到 ${found.total} 处（显示 ${hits.length}）· 用时 ${ms} 毫秒 · 本地典籍证据，点结果看原文`
-      : `本地资料未检索到支持依据：六十五篇里没有「${q}」，换个词或关掉筛选试试。`;
+      : `本地资料未检索到支持依据：六十六篇里没有「${q}」，换个词或关掉筛选试试。`;
     const byBook=new Map();
-    hits.forEach(h=>{ if(!byBook.has(h.book)) byBook.set(h.book,[]); byBook.get(h.book).push(h); });
-    $("#search-results").innerHTML=[...byBook.entries()].map(([bi,hs])=>
+    hits.slice(0,120).forEach(h=>{ if(!byBook.has(h.book)) byBook.set(h.book,[]); byBook.get(h.book).push(h); });
+    const recommend=[...byBook.entries()].sort((a,b)=>b[1].length-a[1].length).slice(0,4);
+    const recHtml=hits.length?`<div class="card rec-card"><h2>命中篇目推荐</h2><div class="hist-chips">`+
+      recommend.map(([bi,hs])=>`<button class="hist-chip" data-rec-book="${CATALOG[bi].id}">《${esc(CATALOG[bi].title)}》· ${hs.length} 处</button>`).join("")+
+      `</div><p class="hint">按命中处数排序，点开整篇阅读；应期问题可先看《八字应期推断总典》，综合问题先看《八字综合实战断命总典》。</p></div>`:"";
+    $("#search-results").innerHTML=recHtml+[...byBook.entries()].map(([bi,hs])=>
       `<div class="group-title">${esc(CATALOG[bi].title)}（${hs.length} 处）</div>`+
       hs.slice(0,20).map(h=>
         `<div class="result"><button class="result-main" data-book="${CATALOG[bi].id}" data-block="${h.block}" style="all:unset;cursor:pointer;display:block;width:100%">
@@ -448,9 +512,10 @@ async function runSearch(){
         </button><div class="row"><button class="ghost" data-excerpt="${esc(h.evidence_id)}">加入专题</button><button class="ghost" data-basket-ev="${esc(h.evidence_id)}">加入引用篮</button></div></div>`).join("")
     ).join("");
     bindResultJumps("#search-results");
+    $$("#search-results [data-rec-book]").forEach(b=>b.addEventListener("click",()=>openBook(b.dataset.recBook,0)));
     bindExcerptButtons("#search-results",hits);
     bindBasketButtons("#search-results",hits);
-  }catch(err){ $("#search-status").textContent=err.message; }
+  }catch(err){ $("#search-status").textContent=AI.friendlyError(err); }
 }
 $("#search-input").addEventListener("input",()=>{
   clearTimeout(searchTimer);
@@ -498,9 +563,9 @@ $("#btn-ask").addEventListener("click", async () => {
     bindExcerptButtons("#ask-results", ev);
     bindBasketButtons("#ask-results", ev);
     const hist = store.get("askHist", []);
-    hist.unshift({q, n: ev.length});
+    hist.unshift({q, at: Date.now(), n: ev.length});
     store.set("askHist", hist.slice(0, 50));
-  } catch(err){ $("#ask-status").textContent = err.message + "，检查后点「查典」重试。"; }
+  } catch(err){ $("#ask-status").textContent = AI.friendlyError(err) + " 检查后点「查典」重试。"; }
   btn.disabled = false; btn.textContent = "查典";
 });
 const AI = window.AI;
@@ -516,20 +581,20 @@ window.__netCallback = function(id, resultJson){
 function netPost(url, headers, bodyObj, secretSlot, timeoutMs){
   return new Promise(resolve => {
     if (!bridge || !bridge.httpsPostJson){
-      FORMAL.webNetPost(url, headers, bodyObj, secretSlot).then(resolve);
+      FORMAL.webNetPost(url, headers, bodyObj, secretSlot, timeoutMs).then(resolve);
       return;
     }
     if (bridge.isOnline && !bridge.isOnline()){
       resolve({ok: false, status: 0, headers: {}, body: "",
-        error: "现在没有网络。问题已保存，连上网点「重新作答」即可，典籍检索仍可用。", errorKind: "offline"});
+        error: "offline", errorKind: "offline"});
       return;
     }
     const id = "net" + (++netSeq) + "_" + Date.now();
     const timer = setTimeout(() => {
       if (netWaiters[id]){ delete netWaiters[id];
         resolve({ok: false, status: 0, headers: {}, body: "",
-          error: "等待超时，问题已保存，可重新作答；本地查典与排盘不受影响", errorKind: "timeout"}); }
-    }, timeoutMs || 135000);
+          error: "timeout", errorKind: "timeout"}); }
+    }, timeoutMs || 195000);
     netWaiters[id] = r => { clearTimeout(timer); resolve(r); };
     bridge.httpsPostJson(id, url, JSON.stringify(headers || {}),
       JSON.stringify(bodyObj), secretSlot || "");
@@ -539,6 +604,71 @@ function hasSlot(slot){
   if (!bridge || !bridge.hasSecretSlot) return FORMAL.webHasSecret(slot);
   try { return !!bridge.hasSecretSlot(slot); }
   catch(e){ return false; }
+}
+const AI_MIN_GAP_MS = 8000;
+let aiQueue = Promise.resolve();
+let lastAiDoneAt = 0;
+function aiRetryScale(){
+  try {
+    const v = parseFloat(localStorage.getItem("mw.retryScale") || "1");
+    return isFinite(v) && v > 0 && v <= 1 ? v : 1;
+  } catch(e){ return 1; }
+}
+async function aiWaitCountdown(ms, makeText, shouldStop){
+  const end = Date.now() + ms;
+  let shown = -1;
+  while (Date.now() < end){
+    if (shouldStop && shouldStop())
+      throw new Error("已停止生成（问题与草稿保留，可重新作答）");
+    const remain = Math.ceil((end - Date.now()) / 1000);
+    if (remain !== shown){ shown = remain; makeText(remain); }
+    await new Promise(r => setTimeout(r, Math.min(250, Math.max(10, end - Date.now()))));
+  }
+}
+function aiChatWithRetry(url, bodyObj, opts){
+  const o = opts || {};
+  const onStatus = o.onStatus || (() => {});
+  const shouldStop = o.shouldStop || (() => false);
+  const run = async () => {
+    const scale = aiRetryScale();
+    let attempt = 0;
+    for (;;){
+      const gap = lastAiDoneAt + AI_MIN_GAP_MS * scale - Date.now();
+      if (gap > 300)
+        await aiWaitCountdown(gap,
+          s => onStatus("为避免服务商限流排队中，" + s + " 秒后继续…"), shouldStop);
+      onStatus(attempt ? "正在自动重试作答…" : "查典作答中…");
+      const res = await netPost(url, {}, bodyObj, "ai");
+      lastAiDoneAt = Date.now();
+      if (shouldStop())
+        throw new Error("已停止生成（问题与草稿保留，可重新作答）");
+      if (res.ok){
+        const parsed = AI.parseChatResponse(res.status, res.body);
+        if (parsed.ok) return parsed.text;
+        throw new Error(AI.friendlyError(parsed.message));
+      }
+      const delays = AI.retryDelaysMs(res);
+      if (attempt < delays.length){
+        const wait = delays[attempt] * scale;
+        attempt++;
+        const reason = res.status === 429
+          ? "服务商限流（免费模型问太勤了），已自动排队，"
+          : res.errorKind === "timeout"
+            ? "服务商回话超时，正在自动重试，"
+            : "服务商暂时忙，正在自动重试，";
+        await aiWaitCountdown(wait,
+          s => onStatus(reason + s + " 秒后自动重试（第 " + attempt
+            + " 次），不用连点，问题已保存。"), shouldStop);
+        continue;
+      }
+      const parsed = AI.parseChatResponse(res.status, res.body);
+      throw new Error(AI.friendlyError(
+        res.status ? parsed.message : AI.classifyNetError(res).message));
+    }
+  };
+  const task = aiQueue.then(run, run);
+  aiQueue = task.catch(() => {});
+  return task;
 }
 async function lingshuEvidence(question){
   const baseHeaders = {"MCP-Protocol-Version": "2025-03-26"};
@@ -562,35 +692,59 @@ function researchMode(){
 async function gatherEvidence(question){
   if (!FORMAL.isUnlocked()) throw new Error("典籍未授权：解锁后 AI 才能引用典籍证据");
   const rm = researchMode();
-  const mode = rm === "localExternal" ? "dual" : "local";
+  const askModeEl = $("#ask-mode");
+  const mode = rm === "localExternal"
+    ? (askModeEl && askModeEl.value === "lingshu" ? "lingshu" : "dual") : "local";
   let evidence = [], lingshuText = "", note = "";
   const idx = await loadIndex();
-  evidence = askEvidence(idx, question, 8).map(h => ({...h,
+  const rawEv = askEvidence(idx, question, 16);
+  const boost = h => {
+    const t = (CATALOG[h.book] && CATALOG[h.book].title) || "";
+    let w = 1;
+    if (/应期|流年|流月|大运|年份|什么时候/.test(question) && t.includes("应期推断")) w = 1.8;
+    if (/综合|总论|断命|整体|一生/.test(question) && t.includes("综合实战")) w = 1.8;
+    return (h.score || 0) * w;
+  };
+  rawEv.sort((a, b) => boost(b) - boost(a));
+  evidence = rawEv.slice(0, 8).map(h => ({...h,
     evidence_id: RESEARCH.evidenceId(CATALOG[h.book].id, h.block),
     book_id: CATALOG[h.book].id, block_id: h.block,
     title: CATALOG[h.book].title, cat: CATALOG[h.book].cat,
     sourceType: "本地典籍", retrievedAt: Date.now()}));
+  let lingshuState = "未调用（当前为只用本库模式）";
   if ((mode === "dual" || mode === "lingshu") && !mw4Settings().externalEnabled){
-    note = "外部资料开关已关闭，本轮只用本地典籍证据。";
+    lingshuState = "未调用（外部资料开关已关闭）";
   } else if (mode === "dual" || mode === "lingshu"){
     if (!hasSlot("lingshu")){
-      note = "未填问灵枢密钥，已只用本库六十五篇证据。";
+      lingshuState = "未调用（未填问灵枢密钥）";
     } else {
-      try { lingshuText = await lingshuEvidence(question); }
-      catch(e){
-        note = "问灵枢没连上（" + e.message + "），已降级为本库证据作答。";
+      try {
+        lingshuText = await lingshuEvidence(question);
+        lingshuState = lingshuText && lingshuText.trim()
+          ? "已调用并返回原文" : "已调用但无返回内容";
+      } catch(e){
+        lingshuState = "调用失败已降级本库（" + AI.friendlyError(e) + "）";
       }
     }
   }
+  note = "本次证据来源：本库典籍 " + evidence.length + " 段（编号可点开原文核对）；问灵枢"
+    + lingshuState + "。";
   return {evidence, lingshuText, note};
 }
+const CONTENT_VERSION = "kb66-2027-01-01";
+function oldRefNote(e){
+  if (e && e.cv && e.cv !== CONTENT_VERSION) return " · 旧版引用（典籍已更新为六十六篇，以下为生成时原文快照）";
+  if (e && e.title && !CATALOG.some(b => b.title === e.title))
+    return " · 旧版篇目已移除（以下为生成时原文快照）";
+  return "";
+}
 function evidenceRefs(evidence){
-  return evidence.map(h => ({bookId: CATALOG[h.book].id, block: h.block,
+  return evidence.map(h => ({bookId: CATALOG[h.book].id, block: h.block, cv: CONTENT_VERSION,
     evidence_id: h.evidence_id || RESEARCH.evidenceId(CATALOG[h.book].id, h.block),
     book_id: CATALOG[h.book].id, block_id: h.block,
     title: CATALOG[h.book].title, cat: CATALOG[h.book].cat,
     sourceType: h.sourceType || "本地典籍",
-    text: h.text.slice(0, 220)}));
+    text: h.text.slice(0, 400)}));
 }
 function getChats(){ return store.get("chats", []); }
 function saveChats(chats){ store.set("chats", chats.slice(0, 50)); }
@@ -639,14 +793,14 @@ function renderChat(){
         inner += `<div class="msg-error">${m.status === "interrupted"
             ? "上次作答被中断，问题还在，点下面接着答。" : esc(m.error || "作答失败")}</div>
           <button class="ghost retry" data-retry="${esc(m.id)}">重新作答</button>`;
-      else inner += `<div class="body">${esc(m.content)}</div>
+      else inner += `<div class="body">${window.MD42 ? MD42.render(m.content) : esc(m.content)}</div>
         <div class="row"><button class="ghost" data-copy-msg="${esc(m.id)}">复制回答</button>
         <button class="ghost" data-feedback-msg="${esc(m.id)}">${m.feedback === "useful" ? "已标记有用" : "标记有用"}</button></div>`;
       if (m.evidence && m.evidence.length)
         inner += `<details><summary>本库证据出处（${m.evidence.length} 段，点开看原文）</summary>` +
           m.evidence.map(e =>
             `<button class="ev-item" data-book="${esc(e.bookId)}" data-block="${e.block}">
-              <span class="src">出自《${esc(e.title)}》${e.evidence_id ? " · " + esc(e.evidence_id) : ""}</span><p>${esc(e.text)}…</p></button>`).join("") +
+              <span class="src">出自《${esc(e.title)}》${e.evidence_id ? " · " + esc(e.evidence_id) : ""}${oldRefNote(e)}</span><p>${esc(e.text)}…</p></button>`).join("") +
           `</details>`;
       if (m.note) inner += `<p class="hint">${esc(m.note)}</p>`;
       return `<div class="msg assistant">${inner}</div>`;
@@ -673,7 +827,7 @@ function renderChat(){
         return `<div class="chat-hist-item">
           <button class="result" data-chat="${esc(c.id)}">
             <span class="src">${esc(first ? first.content.slice(0, 30) : "新对话")}</span>
-            <p class="hint">${c.messages.filter(m => m.role === "user").length} 问 · ${esc(new Date(c.at).toLocaleDateString("zh-CN"))}${conv && c.id === conv.id ? " · 当前" : ""}</p>
+            <p class="hint">${c.messages.filter(m => m.role === "user").length} 问 · ${esc(AI.convDateText(c))}${conv && c.id === conv.id ? " · 当前" : ""}</p>
           </button>
           <button class="ghost" data-chatdel="${esc(c.id)}" aria-label="删除这段对话">删除</button>
         </div>`;
@@ -703,7 +857,7 @@ function renderAskChartOptions(){
   const cur = $("#ask-chart").value;
   $("#ask-chart").innerHTML = `<option value="">不带命盘</option>` +
     (pending ? `<option value="__pending">当前命盘：${esc(pending.title)}</option>` : "") +
-    reports.map(r => `<option value="${r.id}">${esc(r.title)} · ${esc(r.pillars.join(" "))}</option>`).join("");
+    reports.map(r => `<option value="${r.id}">${esc(r.title)} · ${esc((r.pillars || []).join(" "))}</option>`).join("");
   if ([...$("#ask-chart").options].some(o => o.value === cur)) $("#ask-chart").value = cur;
 }
 let askRunning = false;
@@ -754,11 +908,23 @@ async function runAsk(retryAid){
   $("#btn-chat-stop").disabled = false;
   $("#chat-status").textContent = "查典作答中…";
   try {
-    const {evidence, lingshuText, note} = await gatherEvidence(question);
+    if (typeof FORMAL !== "undefined" && FORMAL.renderAuthState) FORMAL.renderAuthState();
+    if (typeof FORMAL !== "undefined" && !FORMAL.isUnlocked()){
+      $("#chat-status").textContent = "正在恢复典籍授权…";
+      if (!await FORMAL.restoreUnlock())
+        throw new Error("典籍未授权：点顶栏「解锁典籍」输入激活码后，再点「重新作答」。问题已保存。");
+    }
+    let {evidence, lingshuText, note} = await gatherEvidence(question);
+    const toggles = mw4Settings().sendToggles;
+    const scrubHist = txt => {
+      let t = String(txt || "");
+      if (!toggles.name && conv.chartTitle) t = t.split(conv.chartTitle).join("命主");
+      if (!toggles.birthTime) t = t.replace(/\d{4}-\d{1,2}-\d{1,2}(\s+\d{1,2}:\d{2})?/g, "（出生时间已隐藏）");
+      return t;
+    };
     const allHistory = conv.messages
       .filter(m => m.status === "done" && m.id !== aid)
-      .map(m => ({role: m.role, content: m.content}));
-    const toggles = mw4Settings().sendToggles;
+      .map(m => ({role: m.role, content: scrubHist(m.content)}));
     const ctxNow = researchMode() === "noChart" ? null : chartContextFromSelect();
     const notesText = getRNotes().slice(0, 5)
       .map(n => n.title + "：" + String(n.body || "").slice(0, 200)).join("\n");
@@ -776,14 +942,18 @@ async function runAsk(retryAid){
     messages[0] = {...messages[0], content: messages[0].content + "\n"
       + RESEARCH.researchPromptRules() + "\n" + sendCtx.instruction};
     const adapter = RESEARCH.providerAdapter(meta);
-    const res = await netPost(adapter.url, {}, AI.buildChatBody({model: adapter.model, messages}), "ai");
-    if (askStopRequested) throw new Error("已停止生成（问题与草稿保留，可重新作答）");
-    if (!res.ok) throw new Error(AI.classifyNetError(res).message);
-    const parsed = AI.parseChatResponse(res.status, res.body);
-    if (!parsed.ok) throw new Error(parsed.message);
-    const citeCheck = RESEARCH.validateCitations(parsed.text, evidenceRefs(evidence),
+    const answerText = await aiChatWithRetry(adapter.url,
+      AI.buildChatBody({model: adapter.model, messages}), {
+        onStatus: s => { $("#chat-status").textContent = s; },
+        shouldStop: () => askStopRequested});
+    const citeCheck = RESEARCH.validateCitations(answerText, evidenceRefs(evidence),
       {extraText: lingshuText});
-    conv = AI.applyAnswer(conv, aid, parsed.text, evidenceRefs(evidence));
+    const factCheck = AI.validateAnswerFacts(answerText,
+      ctxNow && conv.chartContext ? (conv.chartContext.match(/四柱：([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥](?:\s+[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]){3})/) || [])[1]?.split(/\s+/) : null);
+    if (!factCheck.ok)
+      note = (note ? note + " " : "") + "命盘事实校验提醒：" + factCheck.problems.join("；")
+        + "。以上结论请勿直接采信，以月令本气与映射表复核。";
+    conv = AI.applyAnswer(conv, aid, answerText, evidenceRefs(evidence));
     if (!citeCheck.ok)
       note = (note ? note + " " : "") + "引用校验提醒：" + citeCheck.note
         + "。请以证据出处卡为准，【推断】部分不是典籍原文。";
@@ -797,20 +967,33 @@ async function runAsk(retryAid){
     }
     $("#chat-status").textContent = "";
   } catch(e){
-    conv = AI.applyFailure(conv, aid, e.message + "（问题已保存，可重新作答）");
+    conv = AI.applyFailure(conv, aid,
+      AI.friendlyError(e) + (/问题已保存/.test(e.message || "") ? "" : "（问题已保存，可重新作答）"));
     $("#chat-status").textContent = "";
   } finally {
     askRunning = false;
     $("#btn-chat-send").disabled = false;
     $("#btn-chat-stop").disabled = true;
-    upsertChat(conv); renderChat();
+    if (getChats().some(c => c.id === conv.id)) {
+      const prevActive = store.get("activeChatId", "");
+      upsertChat(conv);
+      if (prevActive && prevActive !== conv.id
+          && getChats().some(c => c.id === prevActive))
+        store.set("activeChatId", prevActive);
+    }
+    renderChat();
   }
 }
 function saveChatDraft(v){
   const st = store.get("mw31.settings", {});
   store.set("mw31.settings", {...st, chatDraft: v});
 }
-$("#chat-input").addEventListener("input", e => saveChatDraft(e.target.value));
+let draftTimer = null;
+$("#chat-input").addEventListener("input", e => {
+  clearTimeout(draftTimer);
+  const v = e.target.value;
+  draftTimer = setTimeout(() => saveChatDraft(v), 400);
+});
 $("#btn-chat-stop").addEventListener("click", () => {
   if (!askRunning) return;
   askStopRequested = true;
@@ -825,6 +1008,7 @@ $("#research-mode").addEventListener("change", e => {
 });
 $("#btn-chat-send").addEventListener("click", () => runAsk(null));
 $("#btn-chat-new").addEventListener("click", () => {
+  if (askRunning){ toast("上一问还在作答中，先停止或等它完成"); return; }
   const conv = AI.newConversation("c" + Date.now(), Date.now());
   upsertChat(conv); renderChat(); $("#chat-input").focus();
 });
@@ -947,9 +1131,12 @@ function renderChart(kind, title, chart, input){
   if (saved && saved.deep) renderDeep(saved);
 }
 window.__exportCallback = function(ok, message){
-  const el = $("#export-status");
-  if (el) el.textContent = ok ? "已打开系统保存/分享窗口。" : (message || "导出失败，请重试");
-  if (!ok) toast(message || "导出失败，请重试");
+  const text = ok ? "已打开系统保存/分享窗口。"
+    : AI.friendlyError(message || "导出失败，请重试");
+  ["#export-status", "#rr-status-text"].forEach(sel => {
+    const el = $(sel); if (el && el.textContent) el.textContent = text;
+  });
+  if (!ok) toast(text);
 };
 function chartMetaLines(kind, input, chart){
   const meta = [];
@@ -1010,13 +1197,16 @@ function saveCurrentReport(){
   return report;
 }
 let deepRunning = false;
+let deepStopRequested = false;
+let deepStatusText = "";
 function renderDeep(report){
   const area = $("#deep-area");
   if (!area) return;
   const deep = report.deep || {sections: {}};
   const done = AI.DEEP_SECTIONS.filter(s =>
     deep.sections[s.key] && deep.sections[s.key].status === "done").length;
-  area.innerHTML = `<h3 class="sub-h">AI 逐章深断（${done}/${AI.DEEP_SECTIONS.length} 节）</h3>` +
+  area.innerHTML = `<h3 class="sub-h">AI 逐章深断（${done}/${AI.DEEP_SECTIONS.length} 节）</h3>`
+    + (deepStatusText ? `<p class="hint" id="deep-status" aria-live="polite">${esc(deepStatusText)}</p>` : "") +
     AI.DEEP_SECTIONS.map(s => {
       const sec = deep.sections[s.key];
       let inner = `<h4>${esc(s.title)}</h4>`;
@@ -1025,23 +1215,29 @@ function renderDeep(report){
       else if (sec.status === "failed" || sec.status === "interrupted")
         inner += `<p class="msg-error">${sec.status === "interrupted" ? "上次生成被中断。" : esc(sec.error || "生成失败")}</p>`;
       else {
-        inner += `<div class="body">${esc(sec.text)}</div>`;
+        inner += `<div class="body">${window.MD42 ? MD42.render(sec.text) : esc(sec.text)}</div>`;
         if (sec.evidence && sec.evidence.length)
           inner += `<details><summary>本节证据出处（${sec.evidence.length} 段）</summary>` +
             sec.evidence.map(e =>
               `<button class="ev-item" data-book="${esc(e.bookId)}" data-block="${e.block}">
-                <span class="src">出自《${esc(e.title)}》${e.evidence_id ? " · " + esc(e.evidence_id) : ""}</span><p>${esc(e.text)}…</p></button>`).join("") +
+                <span class="src">出自《${esc(e.title)}》${e.evidence_id ? " · " + esc(e.evidence_id) : ""}${oldRefNote(e)}</span><p>${esc(e.text)}…</p></button>`).join("") +
             `</details>`;
         if (sec.note) inner += `<p class="hint">${esc(sec.note)}</p>`;
       }
       return `<div class="deep-sec">${inner}</div>`;
     }).join("") +
-    (done < AI.DEEP_SECTIONS.length && !deepRunning
+    (deepRunning
+      ? `<div class="row"><button id="btn-deep-stop" class="ghost">停止深断（进度保留）</button></div>`
+      : done < AI.DEEP_SECTIONS.length
       ? `<div class="row"><button id="btn-deep-resume" class="primary">${done ? "继续深断" : "开始深断"}</button></div>` : "");
   $$("#deep-area .ev-item").forEach(el =>
     el.addEventListener("click", () => openBook(el.dataset.book, +el.dataset.block)));
   const resume = $("#btn-deep-resume");
   if (resume) resume.addEventListener("click", runDeep);
+  const stopBtn = $("#btn-deep-stop");
+  if (stopBtn) stopBtn.addEventListener("click", () => {
+    deepStopRequested = true; toast("正在停止深断，当前节返回后停下，进度保留");
+  });
 }
 async function runDeep(){
   if (deepRunning){ toast("深断正在生成中"); return; }
@@ -1056,40 +1252,59 @@ async function runDeep(){
   const report = saveCurrentReport();
   if (!report) return;
   if (!report.deep) report.deep = {sections: {}, updatedAt: Date.now()};
-  deepRunning = true;
-  const summary = AI.chartSummaryText(currentChart.chart, currentChart.title);
+  deepRunning = true; deepStopRequested = false;
+  const deepPillars = currentChart.chart.pillars.slice();
+  const deepReportId = report.id;
+  const summary = MW4.scrubChartSummary(
+    AI.chartSummaryText(currentChart.chart, currentChart.title),
+    mw4Settings().sendToggles);
   const persist = () => {
     const reports = store.get("reports", []);
     const i = reports.findIndex(r => r.id === report.id);
     if (i >= 0){ reports[i] = report; store.set("reports", reports); }
     report.deep.updatedAt = Date.now();
-    renderDeep(report); renderReports();
+    if (currentChart && currentChart.reportId === deepReportId) renderDeep(report);
+    renderReports();
   };
   try {
+    if (typeof FORMAL !== "undefined" && FORMAL.renderAuthState) FORMAL.renderAuthState();
+    if (typeof FORMAL !== "undefined" && !FORMAL.isUnlocked()
+        && !await FORMAL.restoreUnlock()){
+      toast("典籍未授权：先点顶栏解锁，再继续深断");
+      return;
+    }
     for (const section of AI.DEEP_SECTIONS){
+      if (deepStopRequested){ toast("深断已停止，进度已保存，可继续"); break; }
       const cur = report.deep.sections[section.key];
       if (cur && cur.status === "done") continue;
       report.deep.sections[section.key] = {status: "pending"};
       persist();
       try {
-        const q = section.terms + " " + currentChart.chart.pillars.join(" ");
+        const q = section.terms + " " + deepPillars.join(" ");
         const {evidence, lingshuText, note} = await gatherEvidence(q);
         const messages = AI.buildDeepMessages({
           section, chartSummary: summary, evidence, catalog: CATALOG, lingshuText});
-        const res = await netPost(meta.url, {},
-          AI.buildChatBody({model: meta.model, messages}), "ai");
-        if (!res.ok) throw new Error(AI.classifyNetError(res).message);
-        const parsed = AI.parseChatResponse(res.status, res.body);
-        if (!parsed.ok) throw new Error(parsed.message);
-        const citeCheck = RESEARCH.validateCitations(parsed.text,
+        const answerText = await aiChatWithRetry(meta.url,
+          AI.buildChatBody({model: meta.model, messages}), {
+            shouldStop: () => deepStopRequested,
+            onStatus: s => {
+              deepStatusText = "「" + section.title + "」" + s;
+              const el = $("#deep-status");
+              if (el) el.textContent = deepStatusText; else persist();
+            }});
+        const citeCheck = RESEARCH.validateCitations(answerText,
           evidenceRefs(evidence), {extraText: lingshuText});
+        const factCheck = AI.validateAnswerFacts(answerText, deepPillars);
         report.deep.sections[section.key] = {
-          status: "done", text: parsed.text, evidence: evidenceRefs(evidence),
+          status: "done", text: answerText, evidence: evidenceRefs(evidence),
           note: (note ? note + " " : "") + (citeCheck.ok ? ""
-            : "引用校验提醒：" + citeCheck.note + "。请以证据出处为准。")};
+            : "引用校验提醒：" + citeCheck.note + "。请以证据出处为准。")
+            + (factCheck.ok ? "" : " 命盘事实校验提醒：" + factCheck.problems.join("；")
+              + "。以上结论请勿直接采信，以月令本气与映射表复核。")};
       } catch(e){
         report.deep.sections[section.key] = {
-          status: "failed", error: e.message + "（已保存进度，可继续深断重试本节）"};
+          status: "failed", error: AI.friendlyError(e)
+            + (/已保存进度/.test(e.message || "") ? "" : "（已保存进度，可继续深断重试本节）")};
         persist();
         toast("「" + section.title + "」生成失败，已停下，进度已保存");
         break;
@@ -1098,6 +1313,7 @@ async function runDeep(){
     }
   } finally {
     deepRunning = false;
+    deepStatusText = "";
     persist();
   }
 }
@@ -1107,7 +1323,7 @@ function renderReports(){
     ? reports.map((r, i) =>
       `<div class="report-item">
          <button class="result report-main" data-report="${i}">
-           <span class="src">${esc(r.title)} · ${esc(r.pillars.join(" "))}</span>
+           <span class="src">${esc(r.title)} · ${esc((r.pillars || []).join(" "))}</span>
            <p class="hint">${r.kind === "birth" ? "出生排盘" : "手动四柱"} · ${esc(String(r.createdAt).slice(0, 10))}${r.deep ? ` · 深断 ${Object.values(r.deep.sections || {}).filter(s => s.status === "done").length}/8 节` : ""}</p>
          </button>
          <button class="ghost report-del" data-del="${i}" aria-label="删除这份报告">删除</button>
@@ -1123,7 +1339,7 @@ function renderReports(){
       currentChart.reportId = r.id;
       if (r.deep) renderDeep(r);
       $("#analysis-result").scrollIntoView({block: "start"});
-    } catch(e){ toast("报告重看失败：" + e.message); }
+    } catch(e){ toast("报告重看失败：" + AI.friendlyError(e)); }
   }));
   $$("#report-list [data-del]").forEach(el => el.addEventListener("click", () => {
     if (el.dataset.confirm !== "1"){
@@ -1180,7 +1396,7 @@ $("#btn-birth-chart").addEventListener("click", () => {
     renderChart("birth", name || "命盘", chart, input);
     $("#analysis-result").scrollIntoView({block: "start"});
   } catch(e){
-    $("#birth-error").textContent = e.message;
+    $("#birth-error").textContent = AI.friendlyError(e);
   }
 });
 $("#btn-parse-paste").addEventListener("click", () => {
@@ -1215,7 +1431,9 @@ function renderFavs(){
       <button class="ghost" data-fav-note="${i}">批注</button></div></div>`).join("")
     : `<p class="hint">还没有收藏。读典籍时点段落右上角的 ☆ 就能收藏，收藏可加批注并一键进引用篮。</p>`;
   $$("#fav-list [data-favi]").forEach(el => el.addEventListener("click", () => {
-    const f = favs[+el.dataset.favi]; openBook(f.bookId, f.block);
+    const f = favs[+el.dataset.favi];
+    if (f.removed) toast("这条收藏出自旧版已移除篇目，摘录原文保留在卡片上");
+    else openBook(f.bookId, f.block);
   }));
   $$("#fav-list [data-fav-basket]").forEach(el => el.addEventListener("click", () => {
     const f = favs[+el.dataset.favBasket];
@@ -1260,7 +1478,11 @@ function keyStatus(){
   $("#key-status").textContent = has
     ? `已保存密钥（${meta && meta.model ? "模型 " + meta.model + "，" : ""}加密存本机，不再显示）。`
     : "尚未保存密钥。";
-  if (meta){ $("#key-url").value = meta.url || ""; $("#key-model").value = meta.model || ""; }
+  if (meta && document.activeElement !== $("#key-url")
+      && document.activeElement !== $("#key-model")
+      && !$("#key-url").dataset.dirty && !$("#key-model").dataset.dirty){
+    $("#key-url").value = meta.url || ""; $("#key-model").value = meta.model || "";
+  }
   $("#lingshu-status").textContent = hasSlot("lingshu")
     ? "已保存问灵枢密钥（加密存本机）。双库/灵枢模式可用。"
     : "尚未保存问灵枢密钥（可选，不填只用本库）。";
@@ -1276,20 +1498,31 @@ $("#btn-key-save").addEventListener("click", () => {
   $("#key-secret").value = "";
   keyStatus(); toast("密钥已加密保存");
 });
+["key-url", "key-model"].forEach(id =>
+  $("#" + id).addEventListener("input", e => { e.target.dataset.dirty = "1"; }));
 $("#btn-key-test").addEventListener("click", async () => {
   const meta = store.get("keyMeta", null);
+  if (meta && ($("#key-url").value.trim() !== (meta.url || "")
+      || $("#key-model").value.trim() !== (meta.model || "")
+      || $("#key-secret").value.trim())){
+    $("#key-status").textContent = "表单有未保存的修改：测试测的是已保存的密钥，先点「加密保存」再测试。";
+    return;
+  }
   if (!meta || !hasSlot("ai")){
     $("#key-status").textContent = "先填好并点「加密保存」，再测试连接。"; return;
   }
+  const btn = $("#btn-key-test");
+  btn.disabled = true;
   $("#key-status").textContent = "测试连接中…（会发一条极短请求，可能消耗少量额度）";
-  const res = await netPost(meta.url, {}, AI.buildChatBody({
-    model: meta.model,
-    messages: [{role: "user", content: "只回复两个字：连通"}]}), "ai");
-  if (!res.ok){ $("#key-status").textContent = "连接失败：" + AI.classifyNetError(res).message; return; }
-  const parsed = AI.parseChatResponse(res.status, res.body);
-  $("#key-status").textContent = parsed.ok
-    ? "连接成功，密钥与模型可用。可以去问命了。"
-    : "连接失败：" + parsed.message;
+  try {
+    await aiChatWithRetry(meta.url, AI.buildChatBody({
+      model: meta.model,
+      messages: [{role: "user", content: "只回复两个字：连通"}]}), {
+      onStatus: s => { $("#key-status").textContent = "测试连接：" + s; }});
+    $("#key-status").textContent = "连接成功，密钥与模型可用。可以去研究页问命了。";
+  } catch(e){
+    $("#key-status").textContent = "连接失败：" + AI.friendlyError(e);
+  } finally { btn.disabled = false; }
 });
 function twoStepClear(btn, label, fn){
   if (btn.dataset.confirm !== "1"){
@@ -1373,11 +1606,11 @@ $("#btn-backup-encrypted").addEventListener("click", async () => {
     saveBackupFile("莫问小馆加密备份.json", enc,
       "加密备份已导出（AES-256-GCM，口令丢失无法恢复）。");
     $("#backup-password").value = "";
-  } catch (e){ $("#backup-status").textContent = "加密导出失败：" + e.message; }
+  } catch (e){ $("#backup-status").textContent = "加密导出失败：" + AI.friendlyError(e); }
 });
 $("#btn-backup-export-space").addEventListener("click", () => {
   if (!FORMAL.guard("导出备份")) return;
-  const {data, skipped} = window.BACKUP.toSpaceFormat(gatherState(), CATALOG, {
+  const {data, skipped} = window.BACKUP.toSpaceFormat(stateForExport(), CATALOG, {
     deepOrder: AI.DEEP_SECTIONS,
     chartFor: r => {
       const chart = r.kind === "birth" && r.input
@@ -1427,6 +1660,11 @@ $("#backup-import").addEventListener("change", e => {
     }
     const parsed = window.BACKUP.parseBackup(text, CATALOG,
       {deepOrder: AI.DEEP_SECTIONS});
+    if (parsed.kind !== "space" && parsed.kbVersion !== "kb66-2027-01-01"){
+      parsed.patch = remapKb65Deep(parsed.patch);
+      parsed.warnings = (parsed.warnings || []).concat(
+        "这是旧版（65篇）备份，典籍编号已自动对齐新66篇。");
+    }
     pendingImport = parsed;
     const preview = RESEARCH.previewImport(gatherState(), parsed.patch);
     const parts = preview.rows.map(r =>
@@ -1450,7 +1688,7 @@ $("#backup-import").addEventListener("change", e => {
     $("#backup-status").textContent = "已读到备份文件，请核对上面条数。";
   }).catch(err => {
     pendingImport = null; $("#backup-preview").innerHTML = "";
-    $("#backup-status").textContent = "导入失败：" + err.message;
+    $("#backup-status").textContent = "导入失败：" + AI.friendlyError(err);
   });
   e.target.value = "";
 });
@@ -1484,10 +1722,17 @@ function refreshAllViews(){
   renderLocal4All();
   $("#ask-mode").value = store.get("askMode", "local");
 }
+let importApplying = false;
 function applyPendingImport(){
-  if (!pendingImport) return;
+  if (!FORMAL.guard("导入备份")) return;
+  if (!pendingImport || importApplying) return;
+  importApplying = true;
+  const confirmBtn = $("#btn-import-confirm");
+  if (confirmBtn) confirmBtn.disabled = true;
+  const snapshot = gatherState();
   try {
-    store.set(RESEARCH.KEYS.rollback, RESEARCH.makeRollback(gatherState()));
+    if (!store.set(RESEARCH.KEYS.rollback, RESEARCH.makeRollback(snapshot)))
+      throw new Error("回滚点保存失败（存储空间可能不足），已取消导入，本机数据未动。");
     const strategy = $("#backup-merge") ? $("#backup-merge").value : "merge";
     const merged = RESEARCH.mergeState(gatherState(), pendingImport.patch, strategy);
     const patch = {};
@@ -1498,14 +1743,19 @@ function applyPendingImport(){
     pendingImport = null;
     $("#backup-preview").innerHTML = "";
     refreshAllViews();
+    importApplying = false;
     $("#backup-status").textContent =
       `导入成功（${strategy === "replace" ? "整字段替换" : strategy === "overwrite" ? "覆盖同 id" : "合并保留本机同 id"}）：收藏 ${store.get("favs", []).length} 条、报告 ${store.get("reports", []).length} 份、档案 ${getProfiles().length} 份。可点「恢复到上次导入前」回滚。`;
     toast("备份导入成功");
   } catch (err){
-    $("#backup-status").textContent = "导入失败，本机数据未动：" + err.message;
+    try { applyStatePatch(snapshot); refreshAllViews(); } catch (e2) {}
+    importApplying = false;
+    if (confirmBtn) confirmBtn.disabled = false;
+    $("#backup-status").textContent = "导入失败，已尝试恢复导入前状态：" + AI.friendlyError(err);
   }
 }
 $("#btn-rollback").addEventListener("click", e => {
+  if (!FORMAL.guard("恢复备份")) return;
   const rb = store.get(RESEARCH.KEYS.rollback, null);
   if (!rb || !rb.state){ $("#backup-status").textContent = "还没有回滚点（导入备份时会自动生成）。"; return; }
   twoStepClear(e.currentTarget, "恢复到上次导入前", () => {
@@ -1522,13 +1772,17 @@ $("#btn-clear-chats").addEventListener("click", e =>
   }));
 $("#btn-clear-all").addEventListener("click", e =>
   twoStepClear(e.currentTarget, "清除全部本地数据", () => {
-    RESEARCH.CLEAR_SCOPES.all.keys.forEach(k => {
-      store.set(k, k === "mw31.conclusions" ? {} : []);
+    RESEARCH.CLEAR_SCOPES.all.keys.forEach(k => store.remove(k));
+    currentChart = null; reader = null;
+    ["#chat-input", "#ask-input", "#search-input", "#birth-name"].forEach(sel => {
+      const el = $(sel); if (el) el.value = "";
     });
-    store.set("progress", null); store.set("lastBirth", null);
-    store.set("lastPillars", null);
-    refreshAllViews();
-    toast("本地用户数据已清除（典籍与密钥槽未动）");
+    ["#analysis-result", "#deep-area", "#reader-body", "#search-results",
+     "#ask-results", "#chat-list"].forEach(sel => {
+      const el = $(sel); if (el) el.innerHTML = "";
+    });
+    refreshAllViews(); applySettings(); keyStatus();
+    toast("本地用户数据已清除（含回滚快照与草稿；典籍加密包未动）");
   }));
 function renderNotes(){
   const notes = store.get("userNotes", []);
@@ -1558,7 +1812,7 @@ function setProfiles(v){ store.set(RESEARCH.KEYS.profiles, v); renderProfiles();
 function getRReports(){ return store.get(RESEARCH.KEYS.reports, []); }
 function getRNotes(){ return store.get(RESEARCH.KEYS.notes, []); }
 function getTopics(){ return store.get(RESEARCH.KEYS.topics, []); }
-function fmtTime(ts){ return ts ? new Date(ts).toLocaleString("zh-CN", {hour12: false}) : ""; }
+function fmtTime(ts){ const d = new Date(ts); return ts && !isNaN(d.getTime()) ? d.toLocaleString("zh-CN", {hour12: false}) : "日期未知"; }
 function renderWorkbenchHome(){
   const el = $("#workbench-home"); if (!el) return;
   const profiles = getProfiles().filter(p => !p.archived);
@@ -1694,12 +1948,14 @@ function renderProfiles(){
         : window.PAIPAN.chartFromPillars(s.pillars);
       renderChart(s.kind, p.displayName, chart, s.inputSnapshot);
       $("#analysis-result").scrollIntoView({block: "start"});
-    } catch (e){ toast("打开方案失败：" + e.message); }
+    } catch (e){ toast("打开方案失败：" + AI.friendlyError(e)); }
   });
 }
 function openProfileEditor(id){
+  const existing = getProfiles().find(x => x.id === id);
+  if (existing && existing.locked && !window.confirm("这是敏感锁定档案，确定要打开编辑吗？备注将显示。")) return;
   editingProfileId = id || "";
-  const p = getProfiles().find(x => x.id === id) || RESEARCH.createProfile({});
+  const p = existing || RESEARCH.createProfile({});
   $("#profile-editor").innerHTML = `<div class="editor-box">
     <h3>${id ? "编辑档案" : "新建档案"}</h3>
     <label class="setting">称呼<input id="pf-name" value="${esc(p.displayName)}" autocomplete="off"></label>
@@ -1710,6 +1966,7 @@ function openProfileEditor(id){
     <label class="check-row"><input type="checkbox" id="pf-locked" ${p.locked ? "checked" : ""}> 敏感档案锁定/隐藏</label>
     <div class="row"><button id="pf-save" class="primary">保存档案</button>
     <button id="pf-cancel" class="ghost">取消</button></div></div>`;
+  $("#profile-editor").scrollIntoView({block: "start"});
   $("#pf-cancel").addEventListener("click", () => { $("#profile-editor").innerHTML = ""; });
   $("#pf-save").addEventListener("click", () => {
     const data = {displayName: $("#pf-name").value.trim() || "未命名档案",
@@ -1795,6 +2052,7 @@ function openRReport(id){
     renderRReports(); openRReport(cur.id); toast("研究报告已保存，版本已记录");
   });
   $("#rr-export").addEventListener("click", () => {
+    if (!FORMAL.guard("导出研究报告")) return;
     let cur = collect();
     const profile = getProfiles().find(p => p.id === cur.profileId);
     cur = RESEARCH.redactReport(cur, {
@@ -1841,7 +2099,7 @@ function openRReport(id){
       store.set(RESEARCH.KEYS.reports,
         getRReports().map(x => x.id === rolled.id ? rolled : x));
       renderRReports(); openRReport(rolled.id); toast("已回滚到上一版本（回滚本身也留了版本）");
-    } catch(e){ toast(e.message); }
+    } catch(e){ toast(AI.friendlyError(e)); }
   });
   const exportResearch = format => {
     if (!FORMAL.guard("导出研究报告")) return;
@@ -1889,7 +2147,10 @@ function addExcerptToFirstTopic(hit){
   const ref = RESEARCH.excerptRef(hit);
   const names = topics.map((t, i) => (i + 1) + "." + t.name).join(" ");
   const pick = window.prompt ? window.prompt("加入哪个专题？输入编号：" + names, "1") : "1";
-  const idx = Math.max(0, Math.min(topics.length - 1, (parseInt(pick, 10) || 1) - 1));
+  if (pick == null) return;
+  const pickN = parseInt(pick, 10);
+  if (!pickN || pickN < 1 || pickN > topics.length){ toast("编号不对，未加入专题"); return; }
+  const idx = pickN - 1;
   topics[idx] = RESEARCH.addRefToTopic(topics[idx], ref);
   store.set(RESEARCH.KEYS.topics, topics);
   renderTopics();
@@ -1920,7 +2181,9 @@ function renderRNotes(){
     renderRNotes(); renderWorkbenchHome(); toast("笔记已删除");
   }));
 }
+let noteSaveTimer = null;
 function openNoteEditor(id){
+  clearTimeout(noteSaveTimer); noteSaveTimer = null;
   editingNoteId = id || "";
   const n = getRNotes().find(x => x.id === id) || RESEARCH.createNote({});
   $("#rnote-editor").innerHTML = `<div class="editor-box">
@@ -1930,11 +2193,14 @@ function openNoteEditor(id){
       <textarea id="rn-body" rows="6" placeholder="# 标题&#10;- 要点&#10;**重点**">${esc(n.body)}</textarea></label>
     <p class="save-state" id="rn-save-state">自动保存：输入后约 1 秒保存</p>
     <div class="row"><button id="rn-close" class="ghost">完成</button></div></div>`;
-  let timer = null;
+  const boundId = editingNoteId;
   const save = () => {
-    const data = {title: $("#rn-title").value.trim() || "笔记",
+    const titleEl = $("#rn-title"); if (!titleEl) return;
+    const data = {title: titleEl.value.trim() || "笔记",
       tags: RESEARCH.tagsOf($("#rn-tags").value.split(/[,，]/)),
       body: $("#rn-body").value, updatedAt: Date.now()};
+    if (!boundId && !editingNoteId && !data.body.trim()
+        && (data.title === "笔记" || !titleEl.value.trim())) return;
     let notes = getRNotes();
     if (editingNoteId) notes = notes.map(x => x.id === editingNoteId ? {...x, ...data} : x);
     else {
@@ -1949,11 +2215,13 @@ function openNoteEditor(id){
   ["rn-title", "rn-tags", "rn-body"].forEach(id2 =>
     $("#" + id2).addEventListener("input", () => {
       $("#rn-save-state").textContent = "保存中…";
-      clearTimeout(timer); timer = setTimeout(save, 900);
+      clearTimeout(noteSaveTimer); noteSaveTimer = setTimeout(save, 900);
     }));
   $("#rn-close").addEventListener("click", () => {
+    clearTimeout(noteSaveTimer); noteSaveTimer = null;
     save(); $("#rnote-editor").innerHTML = ""; renderRNotes();
   });
+  $("#rnote-editor").scrollIntoView({block: "start"});
 }
 function bindResearchLibrary(){
   $("#btn-topic-new").addEventListener("click", () => {
@@ -1992,7 +2260,9 @@ function fallbackCopy(text, done){
   const ta = document.createElement("textarea");
   ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
   document.body.appendChild(ta); ta.select();
-  try { document.execCommand("copy"); done(); } catch(e){ toast("复制失败，请长按选中文本复制"); }
+  let okCopy = false;
+  try { okCopy = document.execCommand("copy"); } catch(e){}
+  if (okCopy) done(); else toast("复制失败，请长按选中文本复制");
   ta.remove();
 }
 function shareOrSaveText(title, text, filename){
@@ -2044,6 +2314,11 @@ function renderMw4Home(){
     b.addEventListener("click", () => showView(b.dataset.mw4Go)));
   const np = $("#mw4-new-project-home");
   if (np) np.addEventListener("click", () => {
+    if (document.documentElement.dataset.mode === "normal"){
+      showView("mine");
+      toast("研究项目在专业模式：「我的」→ 典籍授权与模式 → 切专业模式");
+      return;
+    }
     showView("mine");
     setTimeout(() => { const t = $("#mw4-project-title"); if (t){ t.scrollIntoView({block: "center"}); t.focus(); } }, 80);
   });
@@ -2053,7 +2328,7 @@ function renderMw4Search(){
   const favs = MW4.alive(store.get(MW4.KEYS.termFavs, []));
   el.innerHTML = `<div class="card" id="mw4-term-card">
     <h2>术语卡片</h2>
-    <p class="hint">不编造定义，只给六十五篇典籍原文语境与出处，点开可核对。</p>
+    <p class="hint">不编造定义，只给六十六篇典籍原文语境与出处，点开可核对。</p>
     <div class="row"><input id="mw4-term-input" placeholder="输入术语，如：调候…" autocomplete="off" aria-label="术语">
     <button class="primary" id="mw4-term-go">查术语</button></div>
     <div class="hist-chips">${MW4.TERMS.slice(0, 18).map(t =>
@@ -2086,7 +2361,7 @@ function renderMw4Search(){
         store.set(MW4.KEYS.termFavs, r.favs); renderMw4Search();
         toast(r.added ? "术语已收藏" : "已取消术语收藏");
       });
-    } catch(e){ $("#mw4-term-result").innerHTML = `<p class="error">${esc(e.message)}，点「查术语」重试。</p>`; }
+    } catch(e){ $("#mw4-term-result").innerHTML = `<p class="error">${esc(AI.friendlyError(e))} 点「查术语」重试。</p>`; }
   };
   $("#mw4-term-go").addEventListener("click", () => run());
   $$("#mw4-search-extra [data-mw4-term]").forEach(b =>
@@ -2161,7 +2436,10 @@ function basketToTopic(items){
   if (!topics.length) topics = RESEARCH.PRESET_TOPICS.map(n => RESEARCH.createTopic(n));
   const names = topics.map((t, i) => (i + 1) + "." + t.name).join(" ");
   const pick = window.prompt ? window.prompt("加入哪个专题？输入编号：" + names, "1") : "1";
-  const idx = Math.max(0, Math.min(topics.length - 1, (parseInt(pick, 10) || 1) - 1));
+  if (pick == null) return;
+  const pickN = parseInt(pick, 10);
+  if (!pickN || pickN < 1 || pickN > topics.length){ toast("编号不对，未加入专题"); return; }
+  const idx = pickN - 1;
   items.forEach(x => { topics[idx] = RESEARCH.addRefToTopic(topics[idx],
     RESEARCH.excerptRef(MW4.basketToEvidence([x])[0])); });
   store.set(RESEARCH.KEYS.topics, topics); renderTopics();
@@ -2297,6 +2575,7 @@ function renderMw4Ai(){
     renderSendScope();
   });
   $("#mw4-chat-copy").addEventListener("click", () => {
+    if (!FORMAL.guard("复制对话")) return;
     const conv = activeChat();
     if (!conv || !conv.messages.length){ toast("还没有对话可复制"); return; }
     copyText(conv.messages.map(m =>
@@ -2462,7 +2741,7 @@ function renderMw4Mine(){
   </div>
   <div class="card" id="mw4-diag-card"><h2>本地服务状态 · 诊断 · 完整性</h2>
     <ul class="plain-list">${status.map(x => `<li><b>${esc(x.label)}</b>：${esc(x.value)}</li>`).join("")}</ul>
-    <p class="hint">版本 4.1.1 正式版（无账号 · 无云同步 · 签名激活码授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
+    <p class="hint">版本 4.5.0 正式版（无账号 · 无云同步 · 签名激活码授权）。启动耗时 ${diag.timings.startupMs == null ? "未测" : diag.timings.startupMs + " 毫秒"}
       · 最近检索 ${diag.timings.lastSearchMs == null ? "未测" : diag.timings.lastSearchMs + " 毫秒"}
       · 最近排盘 ${diag.timings.lastChartMs == null ? "未测" : diag.timings.lastChartMs + " 毫秒"}
       · 本机数据估算约 ${storage.kb} KB。${esc(storage.note)}</p>
@@ -2533,7 +2812,7 @@ function renderMw4Mine(){
     }));
   $("#mw4-integrity-recheck").addEventListener("click", async () => {
     try { await loadIndex(); renderMw4Mine(); toast("完整性自检已更新（含索引条目）"); }
-    catch(e){ toast("索引加载失败：" + e.message); }
+    catch(e){ toast("索引加载失败：" + AI.friendlyError(e)); }
   });
   $("#mw4-feedback-save").addEventListener("click", () => {
     const text = $("#mw4-feedback-text").value.trim();
@@ -2571,7 +2850,7 @@ function migrate4(){
     };
     const firstTime = !before[MW4.KEYS.schema];
     if (firstTime)
-      store.set(MW4.KEYS.rollback, {version: 1,
+      store.set(MW4.KEYS.rollback, {version: 1, at: Date.now(),
         note: "4.0 迁移前回滚点（旧键未动）", mw31Settings: store.get("mw31.settings", {})});
     const {state, changed} = MW4.migrate4(before);
     if (changed) Object.entries(state).forEach(([k, v]) => store.set(k, v));
@@ -2584,7 +2863,7 @@ function migrate4(){
       const am = $("#ask-mode"); if (am) am.value = "dual";
     }
   } catch(e){
-    toast("4.0 数据准备未完成，原有功能不受影响：" + e.message);
+    toast("数据准备未完成，原有功能不受影响：" + AI.friendlyError(e));
     diagLog("error", "migrate4 " + e.message);
   }
 }
@@ -2613,7 +2892,7 @@ function migrate31(){
     const draft = store.get("mw31.settings", {}).chatDraft;
     if (draft && !$("#chat-input").value) $("#chat-input").value = draft;
   } catch (e){
-    toast("研究数据迁移未完成，旧功能不受影响：" + e.message);
+    toast("研究数据迁移未完成，旧功能不受影响：" + AI.friendlyError(e));
   }
 }
 function restoreBirthForm(){
@@ -2632,7 +2911,70 @@ function restoreBirthForm(){
   $("#birth-lon").value = b.longitude ?? "";
   $("#birth-zi").value = b.ziSchool || "ziChu";
 }
+const KB65_TO_66 = {b002:"b001",b003:"b002",b004:"b003",b005:"b004",b006:"b007",
+  b007:"b008",b008:"b009",b009:"b010",b010:"b011",b011:"b012",b012:"b013",
+  b013:"b014",b014:"b015",b015:"b016",b016:"b017",b017:"b018",b018:"b019",
+  b019:"b020",b020:"b021",b021:"b022",b022:"b023",b023:"b024",b024:"b025",
+  b025:"b026",b026:"b027",b027:"b028",b028:"b029",b029:"b030",b030:"b031",
+  b031:"b032",b032:"b033",b033:"b034",b034:"b035",b035:"b036",b036:"b037",
+  b037:"b038",b038:"b039",b039:"b040",b040:"b041",b041:"b042",b042:"b043",
+  b043:"b044",b044:"b045",b045:"b046",b046:"b047",b047:"b048",b048:"b049",
+  b049:"b050",b050:"b051",b051:"b052",b052:"b053",b053:"b054",b054:"b055",
+  b055:"b056",b056:"b057",b057:"b058",b058:"b005",b059:"b006",b060:"b059",
+  b061:"b060",b062:"b061",b063:"b062",b064:"b063",b065:"b064"};
+function remapKb65Deep(v){
+  if (Array.isArray(v)) return v.map(remapKb65Deep);
+  if (v && typeof v === "object"){
+    const out = {};
+    for (const [k, val] of Object.entries(v)){
+      if ((k === "bookId" || k === "book_id") && typeof val === "string"
+          && KB65_TO_66[val]) out[k] = KB65_TO_66[val];
+      else if (k === "evidence_id" && typeof val === "string")
+        out[k] = val.replace(/^ev:(b\d{3}):/, (m, id) =>
+          "ev:" + (KB65_TO_66[id] || id) + ":");
+      else out[k] = remapKb65Deep(val);
+    }
+    if (out.bookId && !out.cv && (out.evidence_id || out.text))
+      out.cv = "kb65-旧版引用已对齐新编号";
+    return out;
+  }
+  return v;
+}
+function migrate45(){
+  if (store.get("kbVersion", "") === "kb66-2027-01-01") return;
+  const byTitle = {}; CATALOG.forEach(b => byTitle[b.title] = b.id);
+  const remap = (id, title) =>
+    (title && byTitle[title]) || KB65_TO_66[id] || null;
+  store.set("kb65Snapshot", {at: Date.now(),
+    favs: store.get("favs", []), progress: store.get("progress", null),
+    userBooks: store.get("userBooks", [])});
+  const favs = store.get("favs", []).map(f => {
+    const nid = remap(f.bookId, f.title);
+    return nid ? {...f, bookId: nid}
+      : {...f, bookId: f.bookId, removed: true,
+         title: (f.title || "旧版篇目") + "（旧版已移除）"};
+  });
+  store.set("favs", favs);
+  const prog = store.get("progress", null);
+  if (prog && prog.bookId){
+    const nid = remap(prog.bookId, prog.title);
+    if (nid) store.set("progress", {...prog, bookId: nid});
+    else store.set("progress", null);
+  }
+  const ub = store.get("userBooks", []).map(u => {
+    const nid = remap(u.bookId, u.title);
+    return nid ? {...u, bookId: nid} : u;
+  });
+  store.set("userBooks", ub);
+  ["chats", "reports", "qaHistory"].forEach(k =>
+    store.set(k, remapKb65Deep(store.get(k, []))));
+  [RESEARCH.KEYS.topics, RESEARCH.KEYS.reports, RESEARCH.KEYS.notes,
+   MW4.KEYS.basket, MW4.KEYS.projects].forEach(k =>
+    store.set(k, remapKb65Deep(store.get(k, []))));
+  store.set("kbVersion", "kb66-2027-01-01");
+}
 function init(){
+  migrate45();
   applySettings();
   const chats = getChats().map(c => AI.markInterrupted(c));
   if (chats.length) saveChats(chats);
@@ -2658,15 +3000,16 @@ function init(){
   $("#ask-mode").value = store.get("askMode", "local");
   const totalChars = CATALOG.reduce((s, b) => s + b.chars, 0);
   $("#about-text").textContent =
-    `莫问小馆 · 4.1.1 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，签名激活码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
+    `莫问小馆 · 4.5.0 正式版 · ${CATALOG.length} 部典籍约 ${(totalChars / 10000).toFixed(0)} 万字，签名激活码授权加密。无账号、无云同步；AI 双库在线研究用你自己的密钥，资料保存在本机，靠备份迁移。`;
   const lastPillars = store.get("lastPillars", null);
   if (lastPillars) ["year","month","day","hour"].forEach((k, i) => $("#p-" + k).value = lastPillars[i] || "");
   let last = store.get("lastView", "library");
   if (bridge && bridge.getLastView){ const v = bridge.getLastView(); if (v) last = v; }
   if (last === "reader"){
     const prog = store.get("progress", null);
-    if (prog && CATALOG.find(b => b.id === prog.bookId)){ openBook(prog.bookId, prog.block || 0); return; }
-    last = "library";
+    showView("library");
+    if (prog && CATALOG.find(b => b.id === prog.bookId)) openBook(prog.bookId, prog.block || 0);
+    return;
   }
   showView(["library","wenming","analysis","search","mine"].includes(last) ? last : "library");
 }
@@ -2677,5 +3020,46 @@ window.__onBack = function(){
 };
 init();
 }
+(function(){
+  function renderGlossary(q){
+    const box=document.getElementById("glossary-list"); if(!box||!window.GLOSSARY42) return;
+    const list=GLOSSARY42.search(q||"");
+    box.innerHTML=list.length?list.map(t=>
+      `<div class="gloss-item"><strong>${esc(t.name)}</strong>${t.alias?`<span class="hint">（${esc(t.alias)}）</span>`:""}
+       <p>${esc(t.def)}</p><p class="hint">${esc(t.source)}</p></div>`).join("")
+      :'<p class="hint">没查到这个术语，换个词试试。</p>';
+  }
+  const inp=document.getElementById("glossary-search");
+  if(inp){ inp.addEventListener("input",()=>renderGlossary(inp.value)); renderGlossary(""); }
+  document.addEventListener("click",e=>{
+    const b=e.target.closest&&e.target.closest(".ev-ref"); if(!b) return;
+    const book=b.dataset.evBook, block=+b.dataset.evBlock||0;
+    if(typeof openBook==="function") openBook(book,block);
+  });
+})();
+(function(){
+  var vv = window.visualViewport;
+  function onKb(){
+    if (!vv) return;
+    var kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    document.body.style.setProperty("--kb", kb + "px");
+    document.body.classList.toggle("kb-open", kb > 120);
+  }
+  if (vv){ vv.addEventListener("resize", onKb, {passive:true}); vv.addEventListener("scroll", onKb, {passive:true}); }
+  document.addEventListener("focusin", function(e){
+    var el = e.target;
+    if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
+      setTimeout(function(){ try{ el.scrollIntoView({block:"center", behavior:"smooth"}); }catch(_){} }, 280);
+  });
+  var meta = document.getElementById("meta-theme-color");
+  function syncTheme(){
+    if (!meta) return;
+    meta.setAttribute("content",
+      document.documentElement.getAttribute("data-theme") === "dark" ? "#151D19" : "#F7F5EC");
+  }
+  syncTheme();
+  new MutationObserver(syncTheme).observe(document.documentElement,
+    {attributes:true, attributeFilter:["data-theme"]});
+})();
 
-/* build:mowen-xiaoguan-4.1.1-55898ba0e9d9 */
+/* build:mowen-xiaoguan-4.5.0-32e056514245 */

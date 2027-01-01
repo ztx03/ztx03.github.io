@@ -1,9 +1,9 @@
 "use strict";
-const CACHE = "mowen-xiaoguan-4.1.1-hosted1";
+const CACHE = "mowen-xiaoguan-4.5.0-hosted1";
 const CORE = ["./", "./index.html", "./app.css", "./app.js", "./vault.js", "./license.js",
   "./formal.js", "./paipan.js", "./ai.js", "./backup.js", "./report-export.js",
-  "./research.js", "./local4.js", "./data/catalog.js", "./vault/manifest.json",
-  "./seal.svg", "./manifest.webmanifest", "./build-info.json"];
+  "./research.js", "./local4.js", "./md42.js", "./glossary42.js", "./data/catalog.js",
+  "./vault/manifest.json", "./seal.svg", "./manifest.webmanifest", "./build-info.json"];
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
 });
