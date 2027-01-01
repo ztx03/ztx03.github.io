@@ -4,7 +4,7 @@ const LICENSE = (() => {
   const enc = new TextEncoder(), dec = new TextDecoder();
   const LICENSE_PUB = {"x":"bKgDXLc-UB4zXHBLOS8XrQJ2AoW884I-vpWcmvLNkoY","y":"_yENAttJ0LbGrUSbXOTvguz_V3RaEyN0nxXSc11FMQM"};
   const CONFIG_PUB = {"x":"GEfsU-Lom850SVtMVFc_7dHl_dBHi91ytq8aPL4Am8M","y":"ECgJ1OM_DroojyroYy3BA9F8cyHdbni44lWtK2in-Ig"};
-  const APP_VERSION = "4.1.1";
+  const APP_VERSION = "4.5.0";
   const CONFIG_URL = "https://ztx03.github.io/config.json";
   const PLANS = { month: 1, year: 2, permanent: 3, trial: 4, week: 5 };
   const PLAN_NAMES = { 1: "month", 2: "year", 3: "permanent", 4: "trial", 5: "week" };
@@ -93,6 +93,13 @@ const LICENSE = (() => {
         key, p.subarray(48, 96).subarray(0, 48)));
     } catch (e) { throw new Error("激活码无效：授权数据校验失败"); }
     const field = dv.getUint32(8);
+    const planName = PLAN_NAMES[p[1]];
+    if (p[0] === 2) {
+      const want = PLAN_DURATIONS[planName];
+      if (field !== want) throw new Error("激活码套餐与时长不一致，已拒绝");
+    } else if (planName !== "permanent" && (!field || field <= dv.getUint32(4))) {
+      throw new Error("激活码到期时间无效，已拒绝");
+    }
     return { id: hex(idBytes), plan: PLAN_NAMES[p[1]], policy: p[2], version: p[0],
              iat: dv.getUint32(4), exp: p[0] === 2 ? 0 : field,
              durationSec: p[0] === 2 ? field : null, dekRaw };
@@ -103,8 +110,12 @@ const LICENSE = (() => {
     const effNow = Math.max(now, maxSeen || 0);
     const revoked = config && Array.isArray(config.revoked) && config.revoked.includes(record.id);
     if (revoked) return { state: "revoked", clockRollback: !!clockRollback };
+    if (record.plan !== "permanent" && !record.exp)
+      return { state: "reverify", offlineRemainSec: 0, clockRollback: !!clockRollback };
     if (record.exp && effNow >= record.exp)
       return { state: "expired", clockRollback: !!clockRollback };
+    if (clockRollback && record.plan !== "permanent" && maxSeen - now > 3600)
+      return { state: "reverify", offlineRemainSec: 0, clockRollback: true };
     const graceHours = config && config.graceHours ? config.graceHours : 72;
     let offlineRemainSec = null;
     if (record.plan !== "permanent") {
